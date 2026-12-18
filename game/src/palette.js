@@ -1,36 +1,38 @@
-// palette.js — the emerald-and-gold-foil look of the thief's table.
-// One place owns every colour so cover, duel, map and finale match.
-export const PAL = {
-  feltDeep: '#04231a',
-  felt: '#07503a',
-  feltLight: '#0b6b4c',
-  feltGlow: '#12805c',
-  gold: '#d9b45b',
-  goldBright: '#f4d67c',
-  goldDark: '#8a6d2f',
-  ivory: '#f7edd3',
-  ivoryShade: '#e8d9b4',
-  ink: '#26221a',
-  ruby: '#c73e4e',
-  rubyBright: '#ff6b7a',
-  sapphire: '#3e7fc7',
-  violet: '#8b5fc7',
-  teal: '#2fbfa5',
-  amber: '#e8933a',
-  rose: '#d95f8e',
-  shadow: 'rgba(0,0,0,0.45)',
-  panel: 'rgba(3,32,24,0.88)',
-  panelEdge: 'rgba(217,180,91,0.85)',
-  text: '#f7edd3',
-  textDim: '#cdbd8f',
-  good: '#5fe08a',
-  bad: '#ff6b7a',
+// palette.js — shared colours, type and tiny drawing helpers.
+// Everything visual in the game funnels through here so the emerald
+// felt / ivory card / gold foil look stays consistent on every screen.
+
+export const C = {
+  feltDeep: '#06231a',
+  felt: '#0a3d2c',
+  feltLight: '#11604a',
+  feltGlow: '#1a7d5e',
+  ivory: '#f7efdb',
+  ivoryShade: '#e8dcc0',
+  ink: '#2a2118',
+  inkSoft: '#5a4a36',
+  gold: '#e9b949',
+  goldBright: '#ffd977',
+  goldDeep: '#a9781f',
+  cream: '#fdf6e3',
+  creamDim: '#cfd8c9',
+  danger: '#e4572e',
+  dangerSoft: '#ff8a5c',
+  poison: '#9bc53d',
+  shield: '#4fb3d9',
+  violet: '#9b7ede',
+  panel: 'rgba(4, 32, 24, 0.82)',
+  panelEdge: 'rgba(233, 185, 73, 0.55)',
+  shadow: 'rgba(0, 0, 0, 0.45)',
 };
 
 export const FONT = {
   display: '"Georgia", "Times New Roman", serif',
   body: '"Segoe UI", "Helvetica Neue", Arial, sans-serif',
 };
+
+export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+export const lerp = (a, b, t) => a + (b - a) * t;
 
 export function roundRect(ctx, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
@@ -47,75 +49,93 @@ export function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-export function panel(ctx, x, y, w, h, r = 16) {
+// Dark translucent panel with a thin gold rim — the workhorse container.
+export function panel(ctx, x, y, w, h, r = 16, fill = C.panel) {
   ctx.save();
-  ctx.shadowColor = PAL.shadow;
+  ctx.shadowColor = C.shadow;
   ctx.shadowBlur = 18;
   ctx.shadowOffsetY = 6;
   roundRect(ctx, x, y, w, h, r);
-  ctx.fillStyle = PAL.panel;
+  ctx.fillStyle = fill;
   ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = PAL.panelEdge;
-  ctx.stroke();
-  roundRect(ctx, x + 5, y + 5, w - 10, h - 10, r - 4);
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = 'rgba(217,180,91,0.35)';
-  ctx.stroke();
   ctx.restore();
+  roundRect(ctx, x, y, w, h, r);
+  ctx.strokeStyle = C.panelEdge;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  roundRect(ctx, x + 4, y + 4, w - 8, h - 8, Math.max(4, r - 4));
+  ctx.strokeStyle = 'rgba(233, 185, 73, 0.18)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
 }
 
-export function goldText(ctx, text, x, y, size, align = 'center', weight = 'bold') {
+// Gold gradient display text with a soft drop shadow.
+export function goldText(ctx, text, x, y, size, align = 'center', weight = 900) {
   ctx.save();
   ctx.font = `${weight} ${size}px ${FONT.display}`;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
+  const grad = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+  grad.addColorStop(0, '#fff3c4');
+  grad.addColorStop(0.45, C.goldBright);
+  grad.addColorStop(0.75, C.gold);
+  grad.addColorStop(1, C.goldDeep);
   ctx.shadowColor = 'rgba(0,0,0,0.65)';
   ctx.shadowBlur = 6;
   ctx.shadowOffsetY = 3;
-  const grad = ctx.createLinearGradient(x, y - size / 2, x, y + size / 2);
-  grad.addColorStop(0, '#fff3c4');
-  grad.addColorStop(0.45, PAL.goldBright);
-  grad.addColorStop(0.75, PAL.gold);
-  grad.addColorStop(1, PAL.goldDark);
   ctx.fillStyle = grad;
   ctx.fillText(text, x, y);
   ctx.restore();
 }
 
-export function label(ctx, text, x, y, size = 16, colour = PAL.text, align = 'center', weight = 'bold') {
+export function label(ctx, text, x, y, size = 16, color = C.cream, align = 'center', weight = 700) {
   ctx.save();
   ctx.font = `${weight} ${size}px ${FONT.body}`;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0,0,0,0.6)';
-  ctx.shadowBlur = 4;
-  ctx.shadowOffsetY = 2;
-  ctx.fillStyle = colour;
+  ctx.fillStyle = color;
   ctx.fillText(text, x, y);
   ctx.restore();
 }
 
-export function wrapText(ctx, text, x, y, maxWidth, lineHeight, size = 13, colour = PAL.ink) {
+// Greedy word wrap; returns the y just below the last line.
+export function wrapText(ctx, text, x, y, maxWidth, lineHeight, size = 16, color = C.cream, align = 'center', weight = 600) {
   ctx.save();
-  ctx.font = `600 ${size}px ${FONT.body}`;
-  ctx.textAlign = 'center';
+  ctx.font = `${weight} ${size}px ${FONT.body}`;
+  ctx.textAlign = align;
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = colour;
-  const words = text.split(' ');
+  ctx.fillStyle = color;
+  const words = String(text).split(/\s+/);
   const lines = [];
   let line = '';
   for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > maxWidth && line) {
+    const trial = line ? `${line} ${word}` : word;
+    if (ctx.measureText(trial).width > maxWidth && line) {
       lines.push(line);
       line = word;
-    } else line = test;
+    } else {
+      line = trial;
+    }
   }
   if (line) lines.push(line);
-  lines.forEach((l, i) => ctx.fillText(l, x, y + i * lineHeight));
+  lines.forEach((ln, i) => ctx.fillText(ln, x, y + i * lineHeight));
   ctx.restore();
-  return lines.length;
+  return y + lines.length * lineHeight;
+}
+
+// Small pill badge with centred text; width auto-fits the text.
+export function pill(ctx, text, cx, cy, size = 15, fill = 'rgba(233,185,73,0.16)', color = C.goldBright) {
+  ctx.save();
+  ctx.font = `800 ${size}px ${FONT.body}`;
+  const w = ctx.measureText(text).width + 34;
+  const h = size + 16;
+  roundRect(ctx, cx - w / 2, cy - h / 2, w, h, h / 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = C.panelEdge;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
+  label(ctx, text, cx, cy + 1, size, color, 'center', 800);
+  return w;
 }

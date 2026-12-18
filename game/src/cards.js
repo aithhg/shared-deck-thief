@@ -1,170 +1,187 @@
-// cards.js — the one shared deck: 72 cards, 6 suits, 12 ranks each.
-// Both duelists draw from it, and a played card crosses the table into
-// the other hand next turn. Suits are told apart by shape AND colour.
+// cards.js — the one shared deck: 6 suits x 12 ranks = 72 cards.
+// Both duelists draw from, and feed cards back into, this single deck.
+
 export const SUITS = [
-  { id: 'ember', name: 'EMBER', colour: '#e85d3a', deep: '#8f2f16', shape: 'flame',
-    verb: 'Burn', blurb: 'Direct damage; chains multiply.' },
-  { id: 'tide', name: 'TIDE', colour: '#3e7fc7', deep: '#1d4470', shape: 'wave',
-    verb: 'Ward', blurb: 'Shield yourself and draw.' },
-  { id: 'thorn', name: 'THORN', colour: '#4fae4a', deep: '#245c22', shape: 'leaf',
-    verb: 'Bleed', blurb: 'Damage now, poison every turn.' },
-  { id: 'coin', name: 'COIN', colour: '#d9a441', deep: '#7d5a14', shape: 'coin',
-    verb: 'Plunder', blurb: 'Damage and steal gold.' },
-  { id: 'moon', name: 'MOON', colour: '#8b5fc7', deep: '#4a2d73', shape: 'moon',
-    verb: 'Snatch', blurb: 'Steal a card from their hand.' },
-  { id: 'key', name: 'KEY', colour: '#2fbfa5', deep: '#146354', shape: 'key',
-    verb: 'Seal', blurb: 'Damage, then SEALED forever.' },
+  { id: 'ember', name: 'Ember', color: '#e4572e', dark: '#8f2f14', shape: 'flame',
+    verb: 'Burn', blurb: 'Direct damage. Simple, rude, effective.' },
+  { id: 'tide', name: 'Tide', color: '#2e86ab', dark: '#174a61', shape: 'drop',
+    verb: 'Ward', blurb: 'Gain shield and draw from the shared deck.' },
+  { id: 'thorn', name: 'Thorn', color: '#5a9367', dark: '#2e5238', shape: 'leaf',
+    verb: 'Poison', blurb: 'Poison that ticks every rival turn.' },
+  { id: 'coin', name: 'Coin', color: '#c99327', dark: '#7a5a12', shape: 'coin',
+    verb: 'Loot', blurb: 'Steal gold and chip damage on the side.' },
+  { id: 'moon', name: 'Moon', color: '#7b6bb5', dark: '#463a73', shape: 'moon',
+    verb: 'Steal', blurb: 'Snatch a card straight out of the rival hand.' },
+  { id: 'key', name: 'Key', color: '#b5546d', dark: '#6e2f42', shape: 'key',
+    verb: 'Seal', blurb: 'Sealed: this card never crosses to the rival.' },
 ];
 
+export const suitById = (id) => SUITS.find((s) => s.id === id) || SUITS[0];
+
+// Twelve flavour names per suit, weakest to strongest.
 const NAMES = {
-  ember: ['Spark', 'Cinder', 'Kindling', 'Ember Kiss', 'Coal Heart', 'Flare',
-    'Ash Dancer', 'Bonfire', 'Wildfire', 'Phoenix Tail', 'Dragon Breath', 'Sunfall'],
-  tide: ['Droplet', 'Ripple', 'Foam Veil', 'Undertow', 'Shell Guard', 'Tidepool',
-    'River Bend', 'Breaker', 'Deep Current', 'Storm Surge', 'Leviathan', 'Moon Tide'],
-  thorn: ['Splinter', 'Briar', 'Nettle', 'Rose Thorn', 'Ivy Coil', 'Bramble',
-    'Widow Vine', 'Thorn Crown', 'Poison Bloom', 'Elder Root', 'Night Garden', 'World Tree'],
-  coin: ['Copper Bit', 'Lucky Penny', 'Purse String', 'Silver Tongue', 'Gilded Lie',
-    'Vault Crack', 'Golden Handshake', 'Midas Glove', 'Dragon Hoard', 'Royal Mint',
-    'Crown Jewel', 'Whole Treasury'],
-  moon: ['Pale Glance', 'Cat Burglar', 'Silk Gloves', 'Pickpocket', 'Mirror Step',
-    'Velvet Heist', 'Night Market', 'Stolen Shadow', 'Moonlit Swap', 'Grand Illusion',
-    'Eclipse', 'Thief of Hours'],
-  key: ['Bent Pin', 'Padlock', 'Wax Seal', 'Iron Bolt', 'Secret Drawer', 'Oath Ring',
-    'Vault Door', 'Master Key', 'Sealed Verdict', 'Dragon Lock', 'Gate of Dawn',
-    'Key to Everything'],
+  ember: ['Cinder Pip', 'Match Strike', 'Kindled Oath', 'Hearthbrand', 'Ash Dancer',
+    'Coalheart', 'Bonfire Vow', 'Ember Knight', 'Wildfire Waltz', 'Phoenix Tithe',
+    'Sunforge Edict', 'The Last Furnace'],
+  tide: ['Dewdrop', 'Puddle Charm', 'Mist Veil', 'Harbour Bell', 'Undertow',
+    'Moonlit Current', 'Coral Bastion', 'Storm Lantern', 'Abyssal Hymn', 'Tidal Crown',
+    'Leviathan Wake', 'The Drowning Bell'],
+  thorn: ['Bramble Scratch', 'Nettle Kiss', 'Ivy Snare', 'Briar Promise', 'Widow Vine',
+    'Thorn Confession', 'Nightshade Tea', 'Gallows Rose', 'Venom Orchard', 'Queen of Briars',
+    'Heartroot Hex', 'The Sleeping Garden'],
+  coin: ['Copper Whisper', 'Toll Dodger', 'Pawnshop Crown', 'Gilded IOU', 'Vault Rumour',
+    'Miser’s Waltz', 'Golden Handshake', 'Tax Collector', 'Dragon’s Receipt', 'Mint Master',
+    'Sunken Treasury', 'The Final Ledger'],
+  moon: ['Pocket Eclipse', 'Borrowed Shadow', 'Cat Burglar', 'Dream Pickpocket', 'Silent Heist',
+    'Velvet Alibi', 'Moonlight Fence', 'The Ninth Window', 'Starless Contract', 'Phantom Usher',
+    'Midnight Inheritance', 'The Stolen Sky'],
+  key: ['Rusty Tumbler', 'Spare Key', 'Wax Seal', 'Locksmith’s Secret', 'Iron Vow',
+    'Vaultkeeper', 'Sealed Confession', 'The Seventh Door', 'Oathbound Chain', 'Crown Lock',
+    'Eternal Deadbolt', 'The Key With No Door'],
 };
 
-export function suitOf(card) {
-  return SUITS.find((s) => s.id === card.suit);
-}
-
-// Power grows with rank; cost is the energy to play it. High cards are
-// devastating — and then they land in your rival's hand. That is the game.
-export function makeCard(suitId, rank) {
-  const power = 2 + rank * 2;
-  const cost = rank <= 3 ? 1 : rank <= 7 ? 2 : rank <= 10 ? 3 : 4;
+export function makeCard(suit, rank) {
+  const cost = rank <= 3 ? 0 : rank <= 6 ? 1 : rank <= 9 ? 2 : 3;
+  const power = rank + (suit.id === 'ember' ? 2 : suit.id === 'key' ? 1 : 0);
   return {
-    id: `${suitId}-${rank}`,
-    suit: suitId,
+    uid: `${suit.id}-${rank}`,
+    suit: suit.id,
     rank,
-    name: NAMES[suitId][rank - 1],
-    power,
+    name: NAMES[suit.id][rank - 1],
     cost,
-    sealed: suitId === 'key',
-    stolen: false,
+    power,
+    sealed: suit.id === 'key',
+    effect: effectText(suit.id, power),
   };
 }
 
-export function buildSharedDeck() {
-  const deck = [];
-  for (const suit of SUITS) {
-    for (let rank = 1; rank <= 12; rank++) deck.push(makeCard(suit.id, rank));
-  }
-  return deck; // exactly 72
-}
-
-export function effectText(card) {
-  const p = card.power;
-  switch (card.suit) {
-    case 'ember': return `Deal ${p} damage`;
-    case 'tide': return `Gain ${p} shield, draw 1`;
-    case 'thorn': return `Deal ${Math.ceil(p / 2)}, poison ${Math.ceil(p / 3)}/turn`;
-    case 'coin': return `Deal ${Math.ceil(p / 2)}, steal ${card.rank * 3} gold`;
-    case 'moon': return `Deal ${Math.ceil(p / 3)}, steal a rival card`;
-    case 'key': return `Deal ${Math.ceil(p * 0.75)}, SEALED forever`;
+export function effectText(suitId, power) {
+  switch (suitId) {
+    case 'ember': return `Deal ${power} damage`;
+    case 'tide': return `+${power} shield, draw 1`;
+    case 'thorn': return `Poison ${Math.ceil(power / 2)}, deal ${Math.ceil(power / 3)}`;
+    case 'coin': return `Steal ${power} gold, deal ${Math.ceil(power / 2)}`;
+    case 'moon': return `Steal a rival card, deal ${Math.ceil(power / 2)}`;
+    case 'key': return `Deal ${power}. SEALED — never crosses`;
     default: return '';
   }
 }
 
-export function shuffle(deck, rng) {
-  const a = [...deck];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
+export function buildDeck() {
+  const deck = [];
+  for (const suit of SUITS) {
+    for (let rank = 1; rank <= 12; rank++) deck.push(makeCard(suit, rank));
   }
-  return a;
+  return deck;
 }
 
-// Deterministic rng so screenshot states and replays are reproducible.
-export function seededRng(seed) {
-  let s = (seed >>> 0) || 1;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
+export const findCard = (suitId, rank) => makeCard(suitById(suitId), rank);
+
+// Deterministic RNG so screenshot scenes and seeded runs stay stable.
+export function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function next() {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-// Draw the suit glyph: flame, wave, leaf, coin, crescent or key.
-export function drawSuitGlyph(ctx, shape, x, y, size, colour) {
+export function shuffle(arr, rng = Math.random) {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+// Hand-drawn suit glyphs — shape + colour, readable at thumbnail size.
+export function drawGlyph(ctx, suitId, x, y, size, color) {
+  const s = size;
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = colour;
-  ctx.strokeStyle = colour;
-  const s = size;
-  if (shape === 'flame') {
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2, s * 0.14);
+  ctx.lineCap = 'round';
+  if (suitId === 'ember') {
     ctx.beginPath();
     ctx.moveTo(0, -s);
-    ctx.bezierCurveTo(s * 0.8, -s * 0.2, s * 0.6, s * 0.7, 0, s);
-    ctx.bezierCurveTo(-s * 0.6, s * 0.7, -s * 0.8, -s * 0.2, 0, -s);
+    ctx.bezierCurveTo(s * 0.75, -s * 0.25, s * 0.6, s * 0.55, 0, s * 0.9);
+    ctx.bezierCurveTo(-s * 0.6, s * 0.55, -s * 0.75, -s * 0.25, 0, -s);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillStyle = 'rgba(255,240,200,0.9)';
     ctx.beginPath();
-    ctx.ellipse(0, s * 0.45, s * 0.28, s * 0.42, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, s * 0.45, s * 0.26, s * 0.4, 0, 0, Math.PI * 2);
     ctx.fill();
-  } else if (shape === 'wave') {
-    ctx.lineWidth = s * 0.34;
-    ctx.lineCap = 'round';
-    for (const dy of [-0.45, 0.25]) {
-      ctx.beginPath();
-      ctx.moveTo(-s, s * dy);
-      ctx.bezierCurveTo(-s * 0.4, s * (dy - 0.7), s * 0.4, s * (dy + 0.7), s, s * dy);
-      ctx.stroke();
-    }
-  } else if (shape === 'leaf') {
+  } else if (suitId === 'tide') {
     ctx.beginPath();
     ctx.moveTo(0, -s);
-    ctx.bezierCurveTo(s, -s * 0.4, s * 0.7, s * 0.8, 0, s);
-    ctx.bezierCurveTo(-s * 0.7, s * 0.8, -s, -s * 0.4, 0, -s);
+    ctx.bezierCurveTo(s * 0.8, -s * 0.05, s * 0.62, s * 0.9, 0, s * 0.9);
+    ctx.bezierCurveTo(-s * 0.62, s * 0.9, -s * 0.8, -s * 0.05, 0, -s);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-    ctx.lineWidth = s * 0.14;
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.beginPath();
-    ctx.moveTo(0, -s * 0.8);
-    ctx.lineTo(0, s * 0.9);
+    ctx.ellipse(-s * 0.22, s * 0.25, s * 0.16, s * 0.34, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (suitId === 'thorn') {
+    ctx.beginPath();
+    ctx.moveTo(0, -s);
+    ctx.bezierCurveTo(s * 0.95, -s * 0.4, s * 0.7, s * 0.75, -s * 0.55, s * 0.85);
+    ctx.bezierCurveTo(-s * 0.5, s * 0.1, -s * 0.35, -s * 0.6, 0, -s);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = Math.max(1.5, s * 0.1);
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.45, s * 0.75);
+    ctx.quadraticCurveTo(0, 0, s * 0.05, -s * 0.85);
     ctx.stroke();
-  } else if (shape === 'coin') {
+  } else if (suitId === 'coin') {
     ctx.beginPath();
-    ctx.arc(0, 0, s * 0.92, 0, Math.PI * 2);
+    ctx.arc(0, 0, s * 0.85, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = s * 0.16;
+    ctx.strokeStyle = 'rgba(255,246,210,0.95)';
+    ctx.lineWidth = Math.max(1.5, s * 0.12);
     ctx.beginPath();
     ctx.arc(0, 0, s * 0.58, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.font = `bold ${s * 1.05}px Georgia, serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('G', 0, s * 0.06);
-  } else if (shape === 'moon') {
+    ctx.fillStyle = 'rgba(255,246,210,0.95)';
     ctx.beginPath();
-    ctx.arc(0, 0, s * 0.95, Math.PI * 0.35, Math.PI * 1.65);
-    ctx.bezierCurveTo(-s * 0.15, -s * 0.45, -s * 0.15, s * 0.45, Math.cos(Math.PI * 0.35) * s * 0.95, Math.sin(Math.PI * 0.35) * s * 0.95);
+    ctx.arc(0, 0, s * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (suitId === 'moon') {
+    ctx.beginPath();
+    ctx.arc(0, 0, s * 0.88, Math.PI * 0.32, Math.PI * 1.68);
+    ctx.bezierCurveTo(s * 0.15, -s * 0.45, s * 0.15, s * 0.45, Math.cos(Math.PI * 0.32) * s * 0.88, Math.sin(Math.PI * 0.32) * s * 0.88);
     ctx.closePath();
     ctx.fill();
-  } else if (shape === 'key') {
-    ctx.lineWidth = s * 0.3;
     ctx.beginPath();
-    ctx.arc(-s * 0.35, -s * 0.35, s * 0.5, 0, Math.PI * 2);
+    const sx = s * 0.62, sy = -s * 0.55, r = s * 0.26;
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 - Math.PI / 2;
+      const rad = i % 2 === 0 ? r : r * 0.38;
+      const px = sx + Math.cos(ang) * rad, py = sy + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  } else if (suitId === 'key') {
+    ctx.lineWidth = Math.max(2.5, s * 0.22);
+    ctx.beginPath();
+    ctx.arc(-s * 0.32, -s * 0.32, s * 0.42, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(s * 0.85, s * 0.85);
-    ctx.moveTo(s * 0.5, s * 0.5);
-    ctx.lineTo(s * 0.95, s * 0.35);
-    ctx.moveTo(s * 0.75, s * 0.75);
-    ctx.lineTo(s * 1.05, s * 0.55);
+    ctx.moveTo(-s * 0.02, -s * 0.02);
+    ctx.lineTo(s * 0.78, s * 0.78);
+    ctx.stroke();
+    ctx.lineWidth = Math.max(2, s * 0.18);
+    ctx.beginPath();
+    ctx.moveTo(s * 0.45, s * 0.45);
+    ctx.lineTo(s * 0.45, s * 0.85);
+    ctx.moveTo(s * 0.78, s * 0.78);
+    ctx.lineTo(s * 0.78, s * 0.35);
     ctx.stroke();
   }
   ctx.restore();

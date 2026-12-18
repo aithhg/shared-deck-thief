@@ -1,731 +1,796 @@
-// main.js — SHARED DECK THIEF.
-// Every card you play enters your rival's hand next turn — and every
-// card they play enters yours. One deck, two thieves, no safe plays.
-// 72 cards · 12 rivals · 6 suits · 36 relics · 18 contracts · 3 acts.
-import { PAL, FONT, panel, goldText, label, roundRect } from './palette.js';
-import {
-  SUITS, buildSharedDeck, shuffle, seededRng, makeCard, suitOf, drawSuitGlyph,
-} from './cards.js';
-import { RIVALS, SCALE } from './rivals.js';
-import { sfx, ensureAudio, toggleMute } from './audio.js';
+// main.js — SHARED DECK THIEF
+// One 72-card deck feeds both duelists. Every card you play crosses
+// into your rival's hand next turn; every card they play crosses into
+// yours. Key cards are sealed and never cross. Moon cards steal.
+// Build a STEAL CHAIN, feed them junk, keep the treasure.
+
+import { C, FONT, clamp, goldText, label, panel, pill, roundRect, wrapText } from './palette.js';
+import { SUITS, buildDeck, drawGlyph, findCard, mulberry32, shuffle, suitById } from './cards.js';
+import { CONTRACTS, RELICS, RIVALS, SCALE } from './rivals.js';
+import { Sfx } from './audio.js';
 import { Particles } from './particles.js';
-import { Feel, clamp, easeInOut, lerp } from './feel.js';
+import { Feel } from './feel.js';
 import {
-  W, H, drawTable, drawCard, drawDeckStack, drawPortrait, drawBar, drawArrow,
+  drawArrow, drawButton, drawCard, drawDeck, drawEnergyGems,
+  drawHpBar, drawPortrait, drawStar, drawTable,
 } from './table.js';
-import { drawMap, drawCodex, drawFinale, drawDefeatPreview, rivalNodePos } from './codex.js';
+import { drawCodexPanel, drawDefeat, drawRivalsScreen, drawVictory } from './codex.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const statusEl = document.getElementById('status');
-const params = new URLSearchParams(location.search);
-const shot = params.get('shot');
-const seed = Number(params.get('seed') || 7);
-
+const sfx = new Sfx();
 const particles = new Particles();
 const feel = new Feel();
-const mouse = { x: -99, y: -99 };
-let buttons = [];
+const params = new URLSearchParams(location.search);
+const SHOT = params.get('shot');
 
-const state = {
-  screen: 'title', // title | duel | map | codex | relic | win | lose
-  prevScreen: 'title',
+const G = {
+  screen: 'title',
   rivalIndex: 0,
+  beaten: 0,
   deck: [],
-  playerHand: [],
+  discard: [],
+  hand: [],
   rivalHand: [],
-  toRival: [], // played by you, entering rival hand next turn
-  toPlayer: [], // played by rival, entering your hand next turn
-  playerHp: 60,
-  playerMaxHp: 60,
-  rivalHp: 42,
-  rivalMaxHp: 42,
-  playerShield: 0,
-  rivalShield: 0,
-  playerPoison: 0,
-  rivalPoison: 0,
+  toRival: [],
+  toPlayer: [],
+  player: { hp: 62, maxHp: 62, shield: 0, gold: 30, poison: 0 },
+  rival: { hp: 34, maxHp: 34, shield: 0, poison: 0 },
   energy: 3,
   maxEnergy: 3,
+  turn: 1,
   chain: 0,
-  lastSuit: null,
   bestChain: 0,
-  gold: 0,
   relics: [],
   relicChoices: [],
-  cardsStolen: 0,
-  turns: 1,
-  stars: 3,
-  busy: false,
-  message: 'Click a card to play it — remember, it crosses to your rival!',
-  rng: seededRng(seed),
-  hoverIndex: -1,
+  stats: { cardsPlayed: 0, stolen: 0, goldPlundered: 0, turns: 0 },
+  log: 'Feed them junk. Keep the treasure.',
+  buttons: [],
+  mouse: { x: -99, y: -99 },
+  returnTo: 'title',
+  revived: false,
 };
 
-function say(text) {
-  state.message = text;
-  if (statusEl) statusEl.textContent = text;
+const hasRelic = (name) => G.relics.some((r) => r.name === name);
+const rivalDef = () => RIVALS[G.rivalIndex];
+
+// ---------------------------------------------------------------- run setup
+function newRun() {
+  G.rivalIndex = 0;
+  G.beaten = 0;
+  G.player = { hp: 62, maxHp: 62, shield: 0, gold: 30, poison: 0 };
+  G.relics = [];
+  G.bestChain = 0;
+  G.stats = { cardsPlayed: 0, stolen: 0, goldPlundered: 0, turns: 0 };
+  G.revived = false;
+  startDuel(0);
 }
 
-function rival() {
-  return RIVALS[Math.min(state.rivalIndex, RIVALS.length - 1)];
+function startDuel(idx) {
+  G.rivalIndex = idx;
+  const def = rivalDef();
+  G.deck = shuffle(buildDeck());
+  G.discard = [];
+  G.hand = [];
+  G.rivalHand = [];
+  G.toRival = [];
+  G.toPlayer = [];
+  G.rival = { hp: def.hp, maxHp: def.hp, shield: 0, poison: 0 };
+  G.player.shield = hasRelic('Iron Corset') ? 12 : 0;
+  G.player.poison = 0;
+  G.maxEnergy = 3 + (hasRelic('Velvet Gloves') ? 1 : 0) + (hasRelic('Crown Jewels') ? 2 : 0);
+  G.energy = G.maxEnergy;
+  G.turn = 1;
+  G.chain = 0;
+  drawInto(G.hand, 5);
+  drawInto(G.rivalHand, 5);
+  if (hasRelic('The Ninth Window')) G.hand.push(findCard('moon', 12));
+  G.screen = 'duel';
+  G.log = `${def.name}: “${def.quote}”`;
+  feel.showBanner(def.name.toUpperCase(), `${def.title} · Act ${def.act} of 3 · ${def.trait}`);
 }
 
-function drawCards(hand, n) {
+function drawInto(hand, n) {
   for (let i = 0; i < n; i++) {
-    if (state.deck.length === 0) {
-      // The shared deck refills from every sealed and spent card.
-      state.deck = shuffle(buildSharedDeck(), state.rng);
-      feel.announce('DECK RESHUFFLED', 'the shared deck never runs dry', PAL.goldBright, 1.2);
+    if (G.deck.length === 0) {
+      if (G.discard.length === 0) return;
+      G.deck = shuffle(G.discard);
+      G.discard = [];
+      G.log = 'The shared deck reshuffles its sealed and spent cards.';
     }
-    if (hand.length < 8) hand.push(state.deck.pop());
+    if (hand.length >= 8) { G.discard.push(G.deck.pop()); continue; }
+    hand.push(G.deck.pop());
   }
 }
 
-function startRun() {
-  state.rivalIndex = 0;
-  state.playerHp = state.playerMaxHp = 60;
-  state.gold = 0;
-  state.relics = [];
-  state.bestChain = 0;
-  state.cardsStolen = 0;
-  state.turns = 1;
-  state.rng = seededRng(seed + Date.now() % 100000);
-  startDuel();
+// ------------------------------------------------------------------- combat
+function damageRival(amount, x = 210, y = 274) {
+  let dmg = Math.max(0, Math.round(amount));
+  const blocked = Math.min(G.rival.shield, dmg);
+  G.rival.shield -= blocked;
+  dmg -= blocked;
+  G.rival.hp -= dmg;
+  if (dmg > 0) feel.floater(`-${dmg}`, x, y, '#ffb35c', 40);
+  if (blocked > 0) feel.floater(`BLOCKED ${blocked}`, x, y - 36, C.shield, 22);
+  return dmg;
 }
 
-function startDuel() {
-  const r = rival();
-  state.deck = shuffle(buildSharedDeck(), state.rng);
-  state.playerHand = [];
-  state.rivalHand = [];
-  state.toRival = [];
-  state.toPlayer = [];
-  state.rivalHp = state.rivalMaxHp = r.hp;
-  state.playerShield = 0;
-  state.rivalShield = r.name.includes('Vault') ? 30 : 0;
-  state.playerPoison = 0;
-  state.rivalPoison = 0;
-  state.maxEnergy = 3;
-  state.energy = 3;
-  state.chain = 0;
-  state.lastSuit = null;
-  state.busy = false;
-  drawCards(state.playerHand, 5);
-  drawCards(state.rivalHand, 5);
-  state.screen = 'duel';
-  say(`Duel ${state.rivalIndex + 1}/12: ${r.name}. ${r.trait}. Your move, thief.`);
-  feel.announce(r.name.toUpperCase(), r.trait, PAL.goldBright, 1.6);
-  sfx.deal();
-}
-
-function damage(target, amount, x, y) {
-  amount = Math.round(amount);
-  if (amount <= 0) return;
-  if (target === 'rival') {
-    const blocked = Math.min(state.rivalShield, amount);
-    state.rivalShield -= blocked;
-    state.rivalHp -= amount - blocked;
-    feel.floatText(blocked ? `-${amount - blocked}  (shield ${blocked})` : `-${amount}`,
-      x, y, '#ff8a7a', 40);
-  } else {
-    const blocked = Math.min(state.playerShield, amount);
-    state.playerShield -= blocked;
-    state.playerHp -= amount - blocked;
-    feel.floatText(blocked ? `-${amount - blocked}  (shield ${blocked})` : `-${amount}`,
-      x, y, '#ff6b7a', 40);
+function damagePlayer(amount, x = 1130, y = 274) {
+  let dmg = Math.max(0, Math.round(amount) - (hasRelic('Deadbolt Heart') ? 2 : 0));
+  const blocked = Math.min(G.player.shield, dmg);
+  G.player.shield -= blocked;
+  dmg -= blocked;
+  G.player.hp -= dmg;
+  if (dmg > 0) {
+    feel.floater(`-${dmg}`, x, y, '#ff8a5c', 38);
+    feel.shake(7);
+    feel.flash('#e4572e', 0.16);
+    sfx.play('hurt');
   }
-  feel.kick(Math.min(10, 3 + amount * 0.22));
-  particles.burst(x, y, '#ff8a7a', 22, 4.5);
-  sfx.hurt();
+  if (blocked > 0) feel.floater(`BLOCKED ${blocked}`, x, y - 36, C.shield, 21);
+  return dmg;
 }
 
-// Resolve one card for `who` ('player' | 'rival'). The twist: unless
-// sealed, the card then flies across and joins the other hand.
-function resolveCard(card, who) {
-  const mine = who === 'player';
-  const chainBonus = mine ? Math.max(0, state.chain - 1) * 2 : 0;
-  const sameSuit = mine && state.lastSuit === card.suit;
-  const suit = suitOf(card);
-  const foeX = mine ? 640 : 640;
-  const foeY = mine ? 150 : 640;
-
+function applyForPlayer(card) {
+  const p = card.power + (hasRelic('Aurelia’s Calling Card') ? 2 : 0);
+  const rx = 210, ry = 274;
   switch (card.suit) {
-    case 'ember':
-      damage(mine ? 'rival' : 'player', card.power + chainBonus + (sameSuit ? 4 : 0), foeX, foeY);
+    case 'ember': {
+      damageRival(p + (hasRelic('Gilded Knuckles') ? 3 : 0), rx, ry);
+      particles.burst(300, 160, '#e4572e', 26, 300);
+      if (hasRelic('Ember Signet')) G.player.hp = Math.min(G.player.maxHp, G.player.hp + 1);
       break;
-    case 'tide':
-      if (mine) { state.playerShield += card.power; drawCards(state.playerHand, 1); }
-      else { state.rivalShield += card.power; drawCards(state.rivalHand, 1); }
-      feel.floatText(`+${card.power} SHIELD`, 640, mine ? 620 : 170, '#7ac2ff', 30);
-      sfx.shield();
+    }
+    case 'tide': {
+      const gain = p + (hasRelic('Harbour Lantern') ? 4 : 0);
+      G.player.shield += gain;
+      drawInto(G.hand, 1);
+      feel.floater(`+${gain} SHIELD`, 950, 274, C.shield, 30);
+      particles.burst(980, 350, C.shield, 18, 200);
       break;
-    case 'thorn':
-      damage(mine ? 'rival' : 'player', Math.ceil(card.power / 2) + chainBonus, foeX, foeY);
-      if (mine) state.rivalPoison += Math.ceil(card.power / 3);
-      else state.playerPoison += Math.ceil(card.power / 3);
-      feel.floatText('POISONED!', foeX, foeY - 52, '#7ed957', 30);
+    }
+    case 'thorn': {
+      const poison = Math.ceil(p / 2) + (hasRelic('Nightshade Vial') ? 2 : 0);
+      G.rival.poison += poison;
+      damageRival(Math.ceil(p / 3), rx, ry);
+      feel.floater(`POISON +${poison}`, 360, 274, C.poison, 27);
+      particles.burst(300, 160, C.poison, 20, 220);
       break;
+    }
     case 'coin': {
-      damage(mine ? 'rival' : 'player', Math.ceil(card.power / 2) + chainBonus, foeX, foeY);
-      const loot = card.rank * 3;
-      if (mine) state.gold += loot;
-      else state.gold = Math.max(0, state.gold - loot);
-      particles.coins(640, mine ? 210 : 590, 20);
-      feel.floatText(mine ? `+${loot} GOLD` : `-${loot} GOLD`, 640, mine ? 240 : 560, '#f4d67c', 32);
-      sfx.coin();
+      const gold = p + (hasRelic('Pearl Abacus') ? 4 : 0);
+      G.player.gold += gold;
+      G.stats.goldPlundered += gold;
+      damageRival(Math.ceil(p / 2), rx, ry);
+      feel.floater(`+${gold} GOLD`, 950, 274, C.goldBright, 32);
+      particles.coins(950, 274, 16);
       break;
     }
     case 'moon': {
-      damage(mine ? 'rival' : 'player', Math.ceil(card.power / 3) + chainBonus, foeX, foeY);
-      const from = mine ? state.rivalHand : state.playerHand;
-      const to = mine ? state.playerHand : state.rivalHand;
-      if (from.length && to.length < 8) {
-        const idx = Math.floor(state.rng() * from.length);
-        const [stolen] = from.splice(idx, 1);
-        stolen.stolen = true;
-        to.push(stolen);
-        if (mine) state.cardsStolen++;
-        feel.announce('STOLEN!', `${stolen.name} changes hands`, '#c9a6ff', 1.15);
-        sfx.steal();
-      }
+      damageRival(Math.ceil(p / 2) + (hasRelic('Moonlit Hook') ? 4 : 0), rx, ry);
+      stealFromRival();
+      if (hasRelic('Eclipse Lens')) stealFromRival();
+      particles.sparks(640, 180, C.violet, 16);
       break;
     }
-    case 'key':
-      damage(mine ? 'rival' : 'player', Math.ceil(card.power * 0.75) + chainBonus, foeX, foeY);
-      feel.announce('SEALED!', `${card.name} will never cross the table`, '#5fe8cf', 1.15);
-      sfx.seal();
+    case 'key': {
+      damageRival(p + (hasRelic('Master Keyring') ? 5 : 0), rx, ry);
+      if (hasRelic('Wax & Ribbon')) G.energy = Math.min(G.maxEnergy + 2, G.energy + 1);
+      feel.floater('SEALED — NEVER CROSSES', 640, 232, '#ff9db0', 26);
+      particles.sparks(640, 330, '#ff9db0', 14);
       break;
-    default:
-      break;
+    }
+    default: break;
   }
-  particles.burst(640, 392, suit.colour, 24, 4);
-  if (mine) state.lastSuit = card.suit;
+}
+
+function stealFromRival() {
+  if (G.rivalHand.length === 0) return;
+  let best = 0;
+  G.rivalHand.forEach((c, i) => { if (c.power > G.rivalHand[best].power) best = i; });
+  const [stolen] = G.rivalHand.splice(best, 1);
+  if (G.hand.length < 8) G.hand.push(stolen);
+  else G.discard.push(stolen);
+  G.stats.stolen += 1;
+  feel.floater(`STOLEN: ${stolen.name.toUpperCase()}`, 640, 232, C.violet, 27);
+  feel.fly(stolen, 640, 170, 640, 620, 0.7);
 }
 
 function playCard(index) {
-  if (state.screen !== 'duel' || state.busy) return;
-  const card = state.playerHand[index];
+  if (G.screen !== 'duel') return;
+  const card = G.hand[index];
   if (!card) return;
-  if (card.cost > state.energy) {
-    say(`Not enough energy for ${card.name} (needs ${card.cost}). End turn with E.`);
-    feel.floatText('NO ENERGY', 640, 560, '#ff6b7a', 30);
+  const freeFirst = hasRelic('Cat Burglar Boots') && G.chain === 0;
+  const cost = freeFirst ? 0 : card.cost;
+  if (cost > G.energy) {
+    feel.floater('NOT ENOUGH ENERGY', 640, 500, '#ff8a5c', 26);
+    sfx.play('click');
     return;
   }
-  ensureAudio();
-  state.energy -= card.cost;
-  state.playerHand.splice(index, 1);
-  state.chain++;
-  state.bestChain = Math.max(state.bestChain, state.chain);
-  sfx.play(state.chain);
-  if (state.chain >= 3) sfx.chain(state.chain);
-  resolveCard(card, 'player');
-
-  const pos = handPos(index, state.playerHand.length + 1);
-  if (card.sealed) {
-    feel.flyCard(card, pos.x + 58, pos.y + 84, 1120, 392);
-    say(`${card.name} sealed away — your rival will never touch it.`);
+  G.hand.splice(index, 1);
+  G.energy -= cost;
+  G.chain += 1;
+  G.bestChain = Math.max(G.bestChain, G.chain);
+  G.stats.cardsPlayed += 1;
+  sfx.play(card.suit);
+  const hx = 150 + index * 150 + 69;
+  applyForPlayer(card);
+  if (G.chain >= 3) {
+    const bonus = G.chain + (hasRelic('Loaded Sleeve') ? 2 : 0);
+    damageRival(bonus, 640, 150);
+    feel.floater(`STEAL CHAIN ×${G.chain}  +${bonus}`, 640, 274, C.goldBright, G.chain >= 5 ? 46 : 34);
+    sfx.play('chain');
+    particles.sparks(640, 262, C.goldBright, 18);
+  }
+  if (card.sealed || (hasRelic('Sealed Confession') && G.chain === 1)) {
+    G.discard.push(card);
+    G.log = `${card.name} is sealed away — the rival never touches it.`;
   } else {
-    state.toRival.push(card);
-    feel.flyCard(card, pos.x + 58, pos.y + 84, 1010, 150);
-    say(`${card.name} played! Next turn it enters ${rival().name}’s hand…`);
+    G.toRival.push(card);
+    feel.fly(card, hx, 600, 420 + G.toRival.length * 62, 360, 0.6);
+    G.log = `${card.name} crosses — next turn it sits in ${rivalDef().name}’s hand.`;
   }
-  if (state.chain >= 2) {
-    feel.announce(`STEAL CHAIN ×${state.chain}`,
-      state.chain >= 4 ? 'the table is yours — keep stealing!' : 'every card crosses to your rival',
-      PAL.goldBright, 1.25);
-  }
-  checkDuelEnd();
+  if (G.rival.hp <= 0) winDuel();
 }
 
-function rivalTurn() {
-  // Readable AI: it plays its strongest affordable cards, face up, so
-  // you can plan what you are about to receive back.
-  let energy = rival().energy;
-  const queue = [];
-  let guard = 0;
-  while (guard++ < 8) {
-    const affordable = state.rivalHand
-      .map((card, i) => ({ card, i }))
-      .filter(({ card }) => card.cost <= energy)
-      .sort((a, b) => (b.card.power * rival().skill + state.rng() * 8)
-        - (a.card.power * rival().skill + state.rng() * 8));
+function applyForRival(card) {
+  const p = card.power;
+  switch (card.suit) {
+    case 'ember': damagePlayer(p); particles.burst(980, 360, '#e4572e', 18, 240); break;
+    case 'tide': G.rival.shield += p; drawInto(G.rivalHand, 1); feel.floater(`RIVAL +${p} SHIELD`, 330, 274, C.shield, 24); break;
+    case 'thorn': {
+      const poison = Math.ceil(p / 2);
+      G.player.poison += poison;
+      damagePlayer(Math.ceil(p / 3));
+      feel.floater(`YOU ARE POISONED +${poison}`, 860, 274, C.poison, 24);
+      break;
+    }
+    case 'coin': {
+      const taken = Math.min(G.player.gold, p);
+      G.player.gold -= taken;
+      damagePlayer(Math.ceil(p / 2));
+      feel.floater(`-${taken} GOLD STOLEN`, 950, 274, C.goldBright, 26);
+      break;
+    }
+    case 'moon': {
+      damagePlayer(Math.ceil(p / 2));
+      if (G.hand.length) {
+        let best = 0;
+        G.hand.forEach((c, i) => { if (c.power > G.hand[best].power) best = i; });
+        const [stolen] = G.hand.splice(best, 1);
+        G.rivalHand.push(stolen);
+        feel.floater(`THEY STOLE ${stolen.name.toUpperCase()}`, 640, 232, C.violet, 25);
+        feel.fly(stolen, 640, 620, 640, 170, 0.7);
+      }
+      break;
+    }
+    case 'key': damagePlayer(p); feel.floater('SEALED AGAINST YOU', 640, 232, '#ff9db0', 24); break;
+    default: break;
+  }
+}
+
+function endTurn() {
+  if (G.screen !== 'duel') return;
+  sfx.play('draw');
+  // Poison ticks on the rival first.
+  if (G.rival.poison > 0) {
+    const tick = G.rival.poison * (hasRelic('Briar Crown') ? 2 : 1);
+    G.rival.hp -= tick;
+    feel.floater(`POISON -${tick}`, 210, 274, C.poison, 34);
+    G.rival.poison = Math.max(0, G.rival.poison - 1);
+    if (G.rival.hp <= 0) { winDuel(); return; }
+  }
+  // The rival plays from the hand you can see — including your gifts.
+  let rivalEnergy = rivalDef().energy;
+  let plays = 0;
+  while (plays < 3) {
+    const affordable = G.rivalHand
+      .map((c, i) => ({ c, i }))
+      .filter(({ c }) => c.cost <= rivalEnergy)
+      .sort((a, b) => b.c.power - a.c.power);
     if (!affordable.length) break;
     const pick = affordable[0];
-    energy -= pick.card.cost;
-    queue.push(state.rivalHand.splice(pick.i, 1)[0]);
-  }
-  if (!queue.length) {
-    say(`${rival().name} holds their cards and watches you.`);
-    return Promise.resolve();
-  }
-  state.busy = true;
-  return queue.reduce((chainPromise, card, i) => chainPromise.then(() => new Promise((resolve) => {
-    setTimeout(() => {
-      sfx.play(1);
-      resolveCard(card, 'rival');
-      if (!card.sealed) {
-        state.toPlayer.push(card);
-        feel.flyCard(card, 640, 150, 270, 640);
-      }
-      say(`${rival().name} plays ${card.name} — it enters YOUR hand next turn.`);
-      checkDuelEnd();
-      resolve();
-    }, i === 0 ? 420 : 780);
-  })), Promise.resolve()).then(() => { state.busy = false; });
-}
-
-async function endTurn() {
-  if (state.screen !== 'duel' || state.busy) return;
-  ensureAudio();
-  state.busy = true;
-  // Poison ticks, then played cards cross into the other hand.
-  if (state.rivalPoison > 0) damage('rival', state.rivalPoison, 640, 120);
-  if (checkDuelEnd()) { state.busy = false; return; }
-  state.rivalHand.push(...state.toRival.splice(0));
-  say(`Your played cards enter ${rival().name}’s hand. Their move…`);
-  sfx.deal();
-  await rivalTurn();
-  if (checkDuelEnd()) { state.busy = false; return; }
-  if (state.playerPoison > 0) damage('player', state.playerPoison, 640, 640);
-  state.playerHand.push(...state.toPlayer.splice(0));
-  state.chain = 0;
-  state.lastSuit = null;
-  state.maxEnergy = Math.min(6, state.maxEnergy + (state.turns % 3 === 0 ? 1 : 0));
-  state.energy = state.maxEnergy;
-  state.playerShield = Math.floor(state.playerShield / 2);
-  drawCards(state.playerHand, Math.max(0, 5 - state.playerHand.length));
-  drawCards(state.rivalHand, Math.max(0, 5 - state.rivalHand.length));
-  state.turns++;
-  state.busy = false;
-  say('Your turn. Their cards are in your hand now — use them well.');
-  checkDuelEnd();
-}
-
-function checkDuelEnd() {
-  if (state.screen !== 'duel') return false;
-  if (state.rivalHp <= 0) {
-    state.gold += 40 + state.rivalIndex * 10;
-    particles.coins(640, 300, 42);
-    if (state.rivalIndex >= RIVALS.length - 1) {
-      state.stars = state.playerHp > 40 ? 3 : state.playerHp > 18 ? 2 : 1;
-      state.screen = 'win';
-      sfx.win();
-      say('THE HOUSE IS ROBBED. Grand Finale!');
-    } else {
-      offerRelics();
-      sfx.win();
+    const [card] = G.rivalHand.splice(pick.i, 1);
+    rivalEnergy -= card.cost;
+    plays += 1;
+    sfx.play(card.suit);
+    applyForRival(card);
+    if (card.sealed) G.discard.push(card);
+    else {
+      G.toPlayer.push(card);
+      feel.fly(card, 640, 170, 420 + G.toPlayer.length * 62, 445, 0.6);
     }
-    return true;
+    if (G.player.hp <= 0) { loseDuel(); return; }
   }
-  if (state.playerHp <= 0) {
-    state.screen = 'lose';
-    sfx.lose();
-    say('Caught! The rival keeps your cards.');
-    return true;
+  // THE CROSSING: trays swap into the other hand.
+  const crossedToRival = G.toRival.length;
+  const crossedToYou = G.toPlayer.length;
+  for (const c of G.toRival) (G.rivalHand.length < 8 ? G.rivalHand : G.discard).push(c);
+  for (const c of G.toPlayer) (G.hand.length < 8 ? G.hand : G.discard).push(c);
+  G.toRival = [];
+  G.toPlayer = [];
+  if (crossedToRival || crossedToYou) {
+    feel.showBanner('THE CROSSING', `${crossedToRival} of your cards enter their hand · ${crossedToYou} of theirs enter yours`);
   }
-  return false;
+  // Poison ticks on you, then a fresh turn.
+  if (G.player.poison > 0) {
+    G.player.hp -= G.player.poison;
+    feel.floater(`POISON -${G.player.poison}`, 1130, 274, C.poison, 30);
+    G.player.poison = Math.max(0, G.player.poison - 1);
+    if (G.player.hp <= 0) { loseDuel(); return; }
+  }
+  drawInto(G.hand, Math.max(0, 5 - G.hand.length) + (hasRelic('Second Pocket') ? 1 : 0));
+  drawInto(G.rivalHand, Math.max(0, 5 - G.rivalHand.length));
+  G.maxEnergy = 3 + (hasRelic('Velvet Gloves') ? 1 : 0) + (hasRelic('Crown Jewels') ? 2 : 0)
+    + (hasRelic('Dragon’s Receipt') && G.player.gold >= 50 ? 1 : 0);
+  G.energy = G.maxEnergy;
+  G.chain = 0;
+  G.turn += 1;
+  G.stats.turns += 1;
+  G.log = `Turn ${G.turn}. Their old cards are in your hand now — spend them wisely.`;
 }
 
-function offerRelics() {
-  const pool = [];
-  const rng = state.rng;
-  const names = ['Velvet Gloves', 'Loaded Die', 'Second Sleeve', 'Marked Deck',
-    'Iron Purse', 'Thief’s Lantern', 'Silent Shoes', 'Glass Eye', 'Forged Seal',
-    'Pocket Mirror', 'Golden Lockpick', 'Smuggler’s Coat'];
-  const effects = ['+1 card each turn', 'Chains start at ×2', 'Steal +1 card',
-    'Sealed cards heal 4', 'Shield carries over', 'First card costs 0'];
-  while (pool.length < 3) {
-    const name = names[Math.floor(rng() * names.length)];
-    if (!pool.some((r) => r.name === name) && !state.relics.some((r) => r.name === name)) {
-      pool.push({ name, effect: effects[Math.floor(rng() * effects.length)] });
-    }
+function winDuel() {
+  G.beaten = Math.max(G.beaten, G.rivalIndex + 1);
+  const spoils = 18 + G.rivalIndex * 4 + (hasRelic('Thief’s Ledger') ? 25 : 0);
+  G.player.gold += spoils;
+  G.stats.goldPlundered += spoils;
+  if (hasRelic('Cinder Heart')) G.player.hp = Math.min(G.player.maxHp, G.player.hp + 10);
+  sfx.play('win');
+  particles.coins(640, 300, 30);
+  particles.burst(640, 300, C.goldBright, 36, 360);
+  if (G.rivalIndex >= RIVALS.length - 1) {
+    G.screen = 'win';
+    particles.confetti(mulberry32(20261218));
+    return;
   }
-  state.relicChoices = pool;
-  state.screen = 'relic';
-  say(`${rival().name} robbed! Choose a relic, then face the next rival.`);
+  const pool = RELICS.filter((r) => !hasRelic(r.name));
+  G.relicChoices = shuffle(pool).slice(0, 3);
+  G.screen = 'relic';
+}
+
+function loseDuel() {
+  if (hasRelic('Phoenix Feather') && !G.revived) {
+    G.revived = true;
+    G.player.hp = 20;
+    feel.showBanner('PHOENIX FEATHER', 'You rise at 20 HP. The deck is not done with you.');
+    sfx.play('win');
+    return;
+  }
+  G.player.hp = Math.max(0, G.player.hp);
+  G.screen = 'lose';
+  sfx.play('lose');
 }
 
 function chooseRelic(i) {
-  const relic = state.relicChoices[i];
+  const relic = G.relicChoices[i];
   if (!relic) return;
-  state.relics.push(relic);
-  state.playerHp = Math.min(state.playerMaxHp, state.playerHp + 12);
-  state.rivalIndex++;
-  sfx.coin();
-  startDuel();
+  G.relics.push(relic);
+  if (relic.name === 'Vault Map') { G.player.maxHp += 20; G.player.hp += 20; }
+  if (relic.name === 'Crown Jewels') { G.player.maxHp = Math.max(20, G.player.maxHp - 10); }
+  sfx.play('coin');
+  startDuel(G.rivalIndex + 1);
 }
 
-// ---- layout ------------------------------------------------------------
-function handPos(i, count) {
-  const w = 116;
-  const gap = count > 6 ? 96 : 126;
-  const total = gap * (count - 1);
-  return { x: 640 - total / 2 - w / 2 + i * gap, y: 592, w, h: 168 };
-}
-function rivalHandPos(i, count) {
-  const w = 92;
-  const gap = count > 6 ? 80 : 102;
-  const total = gap * (count - 1);
-  return { x: 640 - total / 2 - w / 2 + i * gap, y: 66, w, h: 134 };
+// ------------------------------------------------------------------- drawing
+function addButton(x, y, w, h, text, action, opts = {}) {
+  if (!opts.invisible) drawButton(ctx, x, y, w, h, text, opts);
+  G.buttons.push({ x, y, w, h, action });
 }
 
-function button(id, x, y, w, h, text, sub = '') {
-  buttons.push({ id, x, y, w, h });
-  const hover = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
+function drawTitle(t) {
+  drawTable(ctx, t);
+  goldText(ctx, 'SHARED DECK THIEF', 640, 72, 82);
+  label(ctx, 'Every card you play enters your rival’s hand next turn.', 640, 130, 28, C.cream, 'center', 700);
+  pill(ctx, SCALE, 640, 170, 16);
+
+  label(ctx, 'RIVAL HAND — FACE UP, STEAL FROM IT', 64, 214, 15, C.goldBright, 'left', 900);
+  G.rivalHand.slice(0, 5).forEach((card, i) => {
+    drawCard(ctx, card, 64 + i * 124, 230, 114, 158, { tag: i === 1 ? 'STEAL THIS' : null });
+  });
+  drawDeck(ctx, 716, 230, 114, 158, G.deck.length || 72, t);
+  label(ctx, 'ONE DECK', 773, 406, 13, C.creamDim, 'center', 800);
+  drawPortrait(ctx, RIVALS[11], 1046, 312, 78);
+  label(ctx, 'Aurelia, First Thief', 1046, 410, 19, C.cream, 'center', 900);
+  label(ctx, 'Final rival · 124 HP · Act III', 1046, 434, 14, C.creamDim, 'center', 600);
+
+  panel(ctx, 64, 414, 596, 108, 16);
+  label(ctx, 'HOW THE HEIST WORKS', 88, 440, 15, C.goldBright, 'left', 900);
+  const lines = [
+    '1 · Play cards — they cross into the rival hand next turn.',
+    '2 · Their plays cross into yours. Feed junk, keep treasure.',
+    '3 · Key cards seal shut. Moon cards steal. Chain for bonus.',
+  ];
+  lines.forEach((ln, i) => label(ctx, ln, 88, 468 + i * 24, 16, C.cream, 'left', 600));
+
+  drawArrow(ctx, 688, 512, 688, 402, -38, C.goldBright, 'CROSSES');
+  drawArrow(ctx, 806, 402, 806, 512, 18, C.violet, 'CROSSES BACK');
+
+  addButton(892, 452, 324, 64, 'PLAY — STEAL THE DECK', () => { sfx.play('play'); newRun(); }, { size: 20 });
+  addButton(892, 530, 156, 44, 'RIVAL MAP', () => { G.screen = 'map'; G.returnTo = 'title'; }, { primary: false, size: 16 });
+  addButton(1060, 530, 156, 44, 'CODEX', () => { G.screen = 'codex'; G.returnTo = 'title'; }, { primary: false, size: 16 });
+
+  label(ctx, 'YOUR HAND', 64, 536, 15, C.goldBright, 'left', 900);
+  G.hand.slice(0, 5).forEach((card, i) => {
+    const lift = G.mouse.x > 64 + i * 150 && G.mouse.x < 64 + i * 150 + 138
+      && G.mouse.y > 552 && G.mouse.y < 744 ? -12 : 0;
+    drawCard(ctx, card, 64 + i * 150, 552 + lift, 138, 192, {
+      tag: card.sealed ? 'SEALED' : card.suit === 'moon' ? 'STEALS' : null,
+    });
+  });
+
+  panel(ctx, 892, 592, 324, 132, 16);
+  label(ctx, 'SIX SUITS, ONE DECK', 1054, 618, 14, C.goldBright, 'center', 900);
+  SUITS.forEach((suit, i) => {
+    const cx = 932 + i * 49;
+    drawGlyph(ctx, suit.id, cx, 656, 16, suit.color);
+    label(ctx, suit.name, cx, 690, 11.5, C.cream, 'center', 700);
+  });
+  label(ctx, 'Click or press ENTER to begin', 1054, 714, 12.5, C.creamDim, 'center', 600);
+}
+
+// Tray mini-cards: suit band, big rank, glyph — legible at a glance,
+// unlike a full card shrunk to postage-stamp size.
+function drawMiniCard(card, x, y, w, h) {
+  const suit = suitById(card.suit);
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.5)';
-  ctx.shadowBlur = hover ? 20 : 10;
-  ctx.shadowOffsetY = 5;
-  roundRect(ctx, x, y, w, h, 16);
-  const grad = ctx.createLinearGradient(x, y, x, y + h);
-  grad.addColorStop(0, hover ? '#f4d67c' : '#d9b45b');
-  grad.addColorStop(1, hover ? '#d9b45b' : '#a37f33');
-  ctx.fillStyle = grad;
+  ctx.shadowColor = C.shadow;
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 4;
+  roundRect(ctx, x, y, w, h, 9);
+  ctx.fillStyle = C.ivory;
   ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = '#fff3c4';
+  ctx.restore();
+  roundRect(ctx, x, y, w, h, 9);
+  ctx.strokeStyle = suit.dark;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.save();
+  roundRect(ctx, x + 3, y + 3, w - 6, h * 0.34, 7);
+  ctx.clip();
+  ctx.fillStyle = suit.color;
+  ctx.fillRect(x, y, w, h * 0.36);
+  ctx.restore();
+  label(ctx, String(card.rank), x + w / 2, y + h * 0.19, 21, '#fff8e6', 'center', 900);
+  drawGlyph(ctx, card.suit, x + w / 2, y + h * 0.62, 15, suit.color);
+  label(ctx, suit.name.toUpperCase(), x + w / 2, y + h * 0.88, 10, suit.dark, 'center', 900);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x + 3, y + 2, 11, 0, Math.PI * 2);
+  ctx.fillStyle = card.cost === 0 ? '#5a9367' : '#274b73';
+  ctx.fill();
+  ctx.strokeStyle = C.goldBright;
+  ctx.lineWidth = 1.6;
   ctx.stroke();
   ctx.restore();
-  label(ctx, text, x + w / 2, y + h / 2 - (sub ? 11 : 0), 23, '#33270d');
-  if (sub) label(ctx, sub, x + w / 2, y + h / 2 + 17, 13, '#5c4718', 'center', '600');
+  label(ctx, String(card.cost), x + 3, y + 3, 13, '#ffffff', 'center', 900);
 }
 
-// ---- screens -----------------------------------------------------------
-function drawTitle(time) {
-  // A live table behind the title: both hands fanned, deck glowing.
-  const demoPlayer = [makeCard('ember', 11), makeCard('moon', 9), makeCard('key', 12),
-    makeCard('coin', 8), makeCard('thorn', 10)];
-  const demoRival = [makeCard('tide', 9), makeCard('ember', 8), makeCard('moon', 11),
-    makeCard('key', 7), makeCard('coin', 12)];
-  demoRival.forEach((card, i) => {
-    const p = rivalHandPos(i, demoRival.length);
-    drawCard(ctx, card, p.x, p.y - 26, p.w, p.h, { angle: (i - 2) * 0.045 });
-  });
-  label(ctx, 'RIVAL HAND', 640, 186, 14, PAL.textDim);
-  // Side vignettes: the shared deck and THE HOUSE, with crossing arrows.
-  drawDeckStack(ctx, 148, 392, 62, time);
-  drawPortrait(ctx, RIVALS[11], 1132, 372, 62, { active: true });
-  label(ctx, 'THE HOUSE', 1132, 452, 17, PAL.goldBright);
-  label(ctx, 'final rival · 140 HP', 1132, 476, 13, PAL.textDim);
-  drawArrow(ctx, 238, 548, 238, 262, '#ff8a7a', 6);
-  label(ctx, 'YOURS → RIVAL', 238, 578, 15, '#ff8a7a');
-  drawArrow(ctx, 1042, 262, 1042, 548, '#7ac2ff', 6);
-  label(ctx, 'THEIRS → YOU', 1042, 578, 15, '#7ac2ff');
-  demoPlayer.forEach((card, i) => {
-    const p = handPos(i, demoPlayer.length);
-    drawCard(ctx, card, p.x, p.y + 4, p.w, p.h, { angle: (i - 2) * 0.04 });
-  });
-
-  panel(ctx, 272, 204, 736, 238, 22);
-  goldText(ctx, 'SHARED DECK THIEF', 640, 264, 60);
-  label(ctx, 'EVERY CARD YOU PLAY ENTERS',
-    640, 318, 26, PAL.text);
-  label(ctx, 'YOUR RIVAL’S HAND NEXT TURN',
-    640, 350, 26, PAL.text);
-  label(ctx, '— and every card they play enters yours. Seal it, steal it back, or suffer it. —',
-    640, 384, 16.5, PAL.textDim, 'center', '600');
-  label(ctx, SCALE, 640, 418, 18.5, PAL.goldBright);
-  button('start', 490, 462, 300, 64, '▶  START THE HEIST', 'click or press ENTER');
-  label(ctx, 'Click cards or 1–5 · E end turn · M map · C codex · S sound',
-    640, 556, 15, PAL.textDim);
-}
-
-function drawDuel(time) {
-  const r = rival();
-  // Rival banner.
-  drawPortrait(ctx, r, 150, 128, 62, { active: true });
-  label(ctx, r.name.toUpperCase(), 150, 212, 19, PAL.goldBright);
-  label(ctx, r.title, 150, 234, 13, PAL.textDim);
-  label(ctx, r.trait, 150, 254, 13, '#ff8a7a');
-  drawBar(ctx, 330, 44, 620, 26, state.rivalHp / state.rivalMaxHp, PAL.ruby,
-    `RIVAL  ${Math.max(0, state.rivalHp)} / ${state.rivalMaxHp} HP`
-    + (state.rivalShield ? `   shield ${state.rivalShield}` : '')
-    + (state.rivalPoison ? `   poison ${state.rivalPoison}` : ''));
-
-  state.rivalHand.forEach((card, i) => {
-    const p = rivalHandPos(i, state.rivalHand.length);
-    drawCard(ctx, card, p.x, p.y + 34, p.w, p.h, { angle: (i - (state.rivalHand.length - 1) / 2) * 0.04 });
-  });
-  label(ctx, 'RIVAL HAND — face up, read their intent', 640, 246, 14, PAL.textDim);
-
-  drawDeckStack(ctx, 640, 400, state.deck.length, time);
-
-  // Crossing trays: the heart of the game, always visible.
-  panel(ctx, 66, 330, 300, 168, 16);
-  label(ctx, '→ ENTERS YOUR HAND', 216, 356, 16, '#7ac2ff');
-  state.toPlayer.slice(0, 3).forEach((card, i) => {
-    drawCard(ctx, card, 96 + i * 88, 376, 76, 110, { angle: (i - 1) * 0.05 });
-  });
-  if (!state.toPlayer.length) label(ctx, 'nothing yet —\ntheir plays land here', 216, 428, 15, PAL.textDim, 'center', '600');
-
-  panel(ctx, 914, 330, 300, 168, 16);
-  label(ctx, 'YOUR PLAYS → RIVAL HAND', 1064, 356, 16, '#ff8a7a');
-  state.toRival.slice(0, 3).forEach((card, i) => {
-    drawCard(ctx, card, 944 + i * 88, 376, 76, 110, { angle: (i - 1) * 0.05 });
-  });
-  if (!state.toRival.length) label(ctx, 'play a card and\nwatch it cross over', 1064, 428, 15, PAL.textDim, 'center', '600');
-
-  if (state.chain >= 2) {
-    goldText(ctx, `STEAL CHAIN ×${state.chain}`, 640, 286, 44);
-  }
-
-  // Player banner.
-  drawBar(ctx, 330, 548, 620, 26, state.playerHp / state.playerMaxHp, '#3fae5a',
-    `YOU  ${Math.max(0, state.playerHp)} / ${state.playerMaxHp} HP`
-    + (state.playerShield ? `   shield ${state.playerShield}` : '')
-    + (state.playerPoison ? `   poison ${state.playerPoison}` : ''));
-  label(ctx, `⚡ ${state.energy}/${state.maxEnergy}`, 150, 560, 26, '#7ac2ff');
-  label(ctx, `◆ ${state.gold} gold`, 150, 596, 18, PAL.goldBright);
-  label(ctx, `Relics ${state.relics.length} · Duel ${state.rivalIndex + 1}/12`, 150, 624, 14, PAL.textDim);
-  label(ctx, state.message, 640, 528, 15.5, PAL.text, 'center', '600');
-
-  state.hoverIndex = -1;
-  state.playerHand.forEach((card, i) => {
-    const p = handPos(i, state.playerHand.length);
-    const hover = mouse.x >= p.x && mouse.x <= p.x + p.w
-      && mouse.y >= p.y && mouse.y <= p.y + p.h;
-    if (hover) state.hoverIndex = i;
-    drawCard(ctx, card, p.x, p.y, p.w, p.h, {
-      hover: hover ? 26 : 0,
-      dim: card.cost > state.energy,
-      glow: hover ? PAL.goldBright : null,
-      angle: (i - (state.playerHand.length - 1) / 2) * 0.035,
-      tag: card.sealed ? 'SEALED' : '→ RIVAL HAND',
-    });
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(p.x + 13, p.y - 4, 12, 0, Math.PI * 2);
-    ctx.fillStyle = PAL.gold;
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#fff3c4';
-    ctx.stroke();
-    ctx.restore();
-    label(ctx, String(i + 1), p.x + 13, p.y - 3, 14, '#33270d');
-  });
-  button('end', 1036, 596, 188, 62, 'END TURN  ⏎', 'rival plays next');
-  button('map', 1036, 668, 88, 44, 'MAP');
-  button('codex', 1136, 668, 88, 44, 'CODEX');
-}
-
-function drawRelicChoice() {
-  goldText(ctx, 'ROBBED!', 640, 120, 64);
-  label(ctx, `${rival().name} is cleaned out. Choose one relic for the road ahead.`,
-    640, 172, 21, PAL.text);
-  label(ctx, '36 RELICS · 18 CONTRACTS · 12 RIVALS', 640, 206, 17, PAL.goldBright);
-  state.relicChoices.forEach((relic, i) => {
-    const x = 190 + i * 310;
-    panel(ctx, x, 260, 280, 300, 20);
-    drawSuitGlyph(ctx, SUITS[i * 2].shape, x + 140, 348, 44, SUITS[i * 2].colour);
-    label(ctx, relic.name.toUpperCase(), x + 140, 432, 21, PAL.goldBright);
-    label(ctx, relic.effect, x + 140, 468, 17, PAL.text, 'center', '600');
-    button(`relic-${i}`, x + 45, 496, 190, 50, 'TAKE IT');
-  });
-  label(ctx, '+12 health restored · next rival awaits', 640, 640, 17, PAL.textDim);
-}
-
-// ---- screenshot states (real renders of this same code) ---------------
-function setupShot(name) {
-  state.rng = seededRng(42);
-  if (name === 'cover') {
-    state.screen = 'title';
-  } else if (name === 'chain') {
-    state.rivalIndex = 7;
-    state.playerHp = 47;
-    state.rivalHp = 38;
-    state.rivalMaxHp = 92;
-    state.playerShield = 14;
-    state.rivalShield = 9;
-    state.rivalPoison = 6;
-    state.energy = 4;
-    state.maxEnergy = 4;
-    state.chain = 5;
-    state.bestChain = 5;
-    state.gold = 186;
-    state.relics = [{ name: 'Velvet Gloves' }, { name: 'Loaded Die' }, { name: 'Second Sleeve' }];
-    state.deck = shuffle(buildSharedDeck(), state.rng).slice(0, 41);
-    state.playerHand = [makeCard('ember', 12), makeCard('moon', 10), makeCard('key', 11),
-      makeCard('coin', 9), makeCard('thorn', 8)];
-    state.rivalHand = [makeCard('ember', 11), makeCard('tide', 10), makeCard('moon', 12),
-      makeCard('coin', 7), makeCard('key', 9)];
-    state.toRival = [makeCard('ember', 10), makeCard('thorn', 11), makeCard('coin', 12)];
-    state.toPlayer = [makeCard('tide', 8), makeCard('moon', 9)];
-    state.screen = 'duel';
-    say('STEAL CHAIN ×5 — Sunfall crosses to the Mirror Dealer next turn!');
-    feel.flyCard(makeCard('ember', 12), 760, 470, 1000, 150, 2.2);
-    feel.floaters.push(
-      { text: '-26', x: 1010, y: 118, colour: '#ff8a7a', size: 54, life: 1, vy: 0 },
-      { text: 'POISONED!', x: 150, y: 300, colour: '#7ed957', size: 30, life: 1, vy: 0 },
-      { text: '+36 GOLD', x: 1064, y: 306, colour: '#f4d67c', size: 32, life: 1, vy: 0 },
-    );
-    particles.coins(900, 330, 16);
-    particles.burst(640, 392, '#e85d3a', 30, 5);
-  } else if (name === 'rivals') {
-    state.rivalIndex = 7;
-    state.gold = 412;
-    state.relics = [{ name: 'Velvet Gloves' }, { name: 'Loaded Die' },
-      { name: 'Second Sleeve' }, { name: 'Marked Deck' }, { name: 'Iron Purse' }];
-    state.screen = 'map';
-  } else if (name === 'finale') {
-    state.rivalIndex = 11;
-    state.bestChain = 8;
-    state.gold = 1284;
-    state.cardsStolen = 47;
-    state.turns = 63;
-    state.stars = 3;
-    state.relics = Array.from({ length: 11 }, (_, i) => ({ name: `Relic ${i}` }));
-    state.screen = 'win';
-  } else if (name === 'lose') {
-    state.rivalIndex = 5;
-    state.bestChain = 4;
-    state.screen = 'lose';
-  }
-  // Freeze particles mid-burst for a rich still frame.
-  particles.update(6);
-}
-
-// ---- input -------------------------------------------------------------
-function toGameCoords(event) {
-  const rect = canvas.getBoundingClientRect();
-  const scale = Math.min(rect.width / W, rect.height / H);
-  const ox = (rect.width - W * scale) / 2;
-  const oy = (rect.height - H * scale) / 2;
-  return {
-    x: (event.clientX - rect.left - ox) / scale,
-    y: (event.clientY - rect.top - oy) / scale,
-  };
-}
-
-canvas.addEventListener('pointermove', (event) => {
-  const p = toGameCoords(event);
-  mouse.x = p.x;
-  mouse.y = p.y;
-});
-
-canvas.addEventListener('pointerdown', (event) => {
-  ensureAudio();
-  const p = toGameCoords(event);
-  mouse.x = p.x;
-  mouse.y = p.y;
-  const hit = buttons.find((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
-  if (hit) {
-    sfx.click();
-    if (hit.id === 'start') startRun();
-    else if (hit.id === 'end') endTurn();
-    else if (hit.id === 'map') { state.prevScreen = state.screen; state.screen = 'map'; }
-    else if (hit.id === 'codex') { state.prevScreen = state.screen; state.screen = 'codex'; }
-    else if (hit.id.startsWith('relic-')) chooseRelic(Number(hit.id.split('-')[1]));
+function trayRow(cards, x, y, emptyText) {
+  if (!cards.length) {
+    label(ctx, emptyText, x + 250, y + 38, 14.5, 'rgba(253,246,227,0.5)', 'center', 600);
     return;
   }
-  if (state.screen === 'duel') {
-    for (let i = state.playerHand.length - 1; i >= 0; i--) {
-      const pos = handPos(i, state.playerHand.length);
-      if (p.x >= pos.x && p.x <= pos.x + pos.w && p.y >= pos.y - 26 && p.y <= pos.y + pos.h) {
-        playCard(i);
-        return;
-      }
-    }
-  } else if (state.screen === 'map') {
-    for (let i = 0; i < RIVALS.length; i++) {
-      const node = rivalNodePos(i);
-      if (Math.hypot(p.x - node.x, p.y - node.y) < 58 && i === state.rivalIndex) {
-        startDuel();
-        return;
-      }
-    }
-    state.screen = state.prevScreen === 'map' ? 'duel' : state.prevScreen;
-  } else if (state.screen === 'codex') {
-    state.screen = state.prevScreen === 'codex' ? 'duel' : state.prevScreen;
-  } else if (state.screen === 'title') {
-    startRun();
-  } else if (state.screen === 'win' || state.screen === 'lose') {
-    startRun();
-  }
-});
-
-window.addEventListener('keydown', (event) => {
-  const key = event.key.toLowerCase();
-  ensureAudio();
-  if (key >= '1' && key <= '8') playCard(Number(key) - 1);
-  else if (key === 'e' || key === ' ') { event.preventDefault(); endTurn(); }
-  else if (key === 'enter') {
-    if (state.screen === 'title' || state.screen === 'win' || state.screen === 'lose') startRun();
-    else if (state.screen === 'map') startDuel();
-    else if (state.screen === 'duel') endTurn();
-  } else if (key === 'm') {
-    if (state.screen === 'map') state.screen = state.prevScreen;
-    else { state.prevScreen = state.screen; state.screen = 'map'; }
-  } else if (key === 'c') {
-    if (state.screen === 'codex') state.screen = state.prevScreen;
-    else { state.prevScreen = state.screen; state.screen = 'codex'; }
-  } else if (key === 's') {
-    say(toggleMute() ? 'Sound off.' : 'Sound on.');
-  } else if (key === 'r' && (state.screen === 'win' || state.screen === 'lose')) {
-    startRun();
-  }
-});
-
-function resize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.floor(window.innerWidth * dpr);
-  canvas.height = Math.floor(window.innerHeight * dpr);
+  cards.slice(0, 6).forEach((card, i) => {
+    drawMiniCard(card, x + i * 68, y, 58, 76);
+  });
+  if (cards.length > 6) label(ctx, `+${cards.length - 6}`, x + 6 * 68 + 10, y + 38, 17, C.goldBright, 'left', 900);
 }
-window.addEventListener('resize', resize);
-resize();
 
-if (shot) setupShot(shot);
+function drawDuel(t) {
+  drawTable(ctx, t);
+  const def = rivalDef();
 
-let last = performance.now();
-function frame(now) {
-  const dt = clamp((now - last) / 16.667, 0, 3);
-  last = now;
-  if (!shot) {
+  // Top bar: rival identity + HP, act, your purse.
+  panel(ctx, 36, 12, 1208, 76, 18);
+  drawPortrait(ctx, def, 82, 50, 33);
+  label(ctx, `${def.name} — ${def.title}`, 128, 36, 20, C.cream, 'left', 900);
+  drawHpBar(ctx, 128, 52, 360, 22, G.rival.hp, G.rival.maxHp, '#e4572e');
+  label(ctx, `ACT ${def.act} · RIVAL ${G.rivalIndex + 1} OF 12 · TURN ${G.turn}`, 640, 36, 15, C.goldBright, 'center', 900);
+  label(ctx, def.trait, 640, 62, 14, C.creamDim, 'center', 600);
+  drawGlyph(ctx, 'coin', 1010, 50, 17, C.goldBright);
+  label(ctx, `${G.player.gold} GOLD`, 1038, 50, 21, C.goldBright, 'left', 900);
+  label(ctx, `${G.relics.length} RELICS`, 1216, 50, 15, C.creamDim, 'right', 800);
+
+  // Rival hand, face up.
+  panel(ctx, 36, 100, 196, 150, 16);
+  label(ctx, 'RIVAL STATUS', 134, 124, 13, C.goldBright, 'center', 900);
+  label(ctx, `Shield ${G.rival.shield}`, 134, 152, 16, C.shield, 'center', 800);
+  label(ctx, `Poison ${G.rival.poison}`, 134, 178, 16, C.poison, 'center', 800);
+  const intent = G.rivalHand.slice().sort((a, b) => b.power - a.power)
+    .slice(0, 2).reduce((sum, c) => sum + Math.ceil(c.power / 2), 0);
+  label(ctx, `Intent ≈ ${intent} dmg`, 134, 206, 14, '#ff8a5c', 'center', 700);
+  label(ctx, 'RIVAL HAND — FACE UP', 640, 108, 14, C.goldBright, 'center', 900);
+  G.rivalHand.slice(0, 7).forEach((card, i) => {
+    const total = Math.min(G.rivalHand.length, 7);
+    const x = 640 - (total * 112 - 12) / 2 + i * 112;
+    drawCard(ctx, card, x, 126, 100, 132, { tag: card.power >= 11 ? 'STEAL?' : null });
+  });
+  panel(ctx, 1048, 100, 196, 150, 16);
+  label(ctx, 'THE RULE', 1146, 124, 13, C.goldBright, 'center', 900);
+  wrapText(ctx, 'What you play becomes theirs. What they play becomes yours.',
+    1146, 158, 168, 21, 14.5, C.cream, 'center', 600);
+  label(ctx, 'Key = sealed', 1146, 222, 13.5, '#ff9db0', 'center', 800);
+
+  // Chain strip.
+  if (G.chain >= 2) {
+    goldText(ctx, `STEAL CHAIN ×${G.chain}`, 640, 274, G.chain >= 5 ? 44 : 34);
+  } else {
+    label(ctx, G.log, 640, 274, 16, C.cream, 'center', 600);
+  }
+
+  // Middle: shared deck, crossing trays, your status.
+  drawDeck(ctx, 56, 308, 108, 150, G.deck.length, t);
+  label(ctx, 'SHARED DECK', 110, 476, 13, C.goldBright, 'center', 900);
+  label(ctx, `${G.discard.length} sealed/spent`, 110, 496, 12, C.creamDim, 'center', 600);
+
+  panel(ctx, 196, 292, 556, 232, 18);
+  label(ctx, 'CROSSING TO RIVAL → their hand next turn', 224, 318, 15, C.goldBright, 'left', 900);
+  trayRow(G.toRival, 224, 332, 'Nothing crossing yet — play a card and it becomes theirs.');
+  if (G.toRival.length && G.toRival.length <= 3) drawArrow(ctx, 452, 370, 712, 370, 0, C.goldBright, 'FEED THEM JUNK');
+  label(ctx, 'CROSSING TO YOU ← your hand next turn', 224, 428, 15, '#c4b2f2', 'left', 900);
+  trayRow(G.toPlayer, 224, 442, 'Their plays will land here, then join your hand.');
+  if (G.toPlayer.length && G.toPlayer.length <= 3) drawArrow(ctx, 712, 480, 452, 480, 0, C.violet, 'SPEND THEIRS');
+
+  panel(ctx, 784, 292, 460, 232, 18);
+  label(ctx, 'YOU — THE SHARED DECK THIEF', 1014, 318, 15, C.goldBright, 'center', 900);
+  drawHpBar(ctx, 816, 336, 396, 24, G.player.hp, G.player.maxHp, '#5a9367');
+  label(ctx, `Shield ${G.player.shield}`, 880, 386, 16, C.shield, 'center', 800);
+  label(ctx, `Poison ${G.player.poison}`, 1014, 386, 16, C.poison, 'center', 800);
+  label(ctx, `Chain ×${G.chain}`, 1148, 386, 16, C.goldBright, 'center', 900);
+  label(ctx, 'ENERGY', 816, 424, 13, C.creamDim, 'left', 900);
+  drawEnergyGems(ctx, 916, 424, G.energy, Math.max(G.maxEnergy, G.energy));
+  addButton(816, 452, 396, 52, 'END TURN  (E) — LET THEM PLAY', endTurn, { size: 18 });
+
+  // Your hand — big cards while it fits, compact when it swells.
+  label(ctx, 'YOUR HAND — click a card or press 1–5', 110, 540, 14, C.goldBright, 'left', 900);
+  label(ctx, 'S sort · M map · C codex', 1010, 540, 13.5, C.creamDim, 'right', 700);
+  const big = G.hand.length <= 5;
+  const cw = big ? 132 : 104;
+  const ch = big ? 184 : 146;
+  const spacing = big ? 144 : 112;
+  G.hand.slice(0, 8).forEach((card, i) => {
+    const x = 110 + i * spacing;
+    const playable = card.cost <= G.energy;
+    const hover = G.mouse.x > x && G.mouse.x < x + cw && G.mouse.y > 552 && G.mouse.y < 552 + ch;
+    const lift = hover && playable ? -14 : 0;
+    drawCard(ctx, card, x, 552 + lift, cw, ch, {
+      dim: !playable,
+      glow: playable && hover,
+    });
+    // Key-number badge in the card's bottom-left corner.
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x + 17, 552 + lift + ch - 17, 13, 0, Math.PI * 2);
+    ctx.fillStyle = C.gold;
+    ctx.fill();
+    ctx.strokeStyle = C.goldDeep;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+    label(ctx, String(i + 1), x + 17, 552 + lift + ch - 16, 14, '#3a2a08', 'center', 900);
+    addButton(x, 552, cw, ch, '', () => playCard(i), { invisible: true });
+  });
+  label(ctx, 'Feed them junk. Keep the treasure. Seal what must never cross.',
+    560, 762, 14.5, C.creamDim, 'center', 600);
+
+  panel(ctx, 1050, 552, 194, 184, 16);
+  label(ctx, 'BEST CHAIN', 1147, 592, 13, C.goldBright, 'center', 900);
+  goldText(ctx, `×${Math.max(G.bestChain, G.chain)}`, 1147, 642, 52);
+  label(ctx, `${G.stats.stolen} cards stolen`, 1147, 692, 14, C.cream, 'center', 700);
+  label(ctx, `${G.relics.length} relics carried`, 1147, 716, 13, C.creamDim, 'center', 600);
+}
+
+function drawRelicChoice(t) {
+  drawTable(ctx, t);
+  const def = rivalDef();
+  goldText(ctx, 'RIVAL OUT-THIEVED', 640, 84, 58);
+  label(ctx, `${def.name} surrenders a relic. Choose one — ${11 - G.rivalIndex} rivals remain.`,
+    640, 134, 19, C.cream, 'center', 600);
+  drawPortrait(ctx, def, 640, 214, 52, { ring: C.poison });
+  G.relicChoices.forEach((relic, i) => {
+    const x = 170 + i * 330;
+    panel(ctx, x, 292, 300, 330, 20);
+    drawStar(ctx, x + 150, 356, 34, true);
+    wrapText(ctx, relic.name, x + 150, 424, 260, 28, 24, C.goldBright, 'center', 900);
+    wrapText(ctx, relic.desc, x + 150, 492, 248, 25, 18, C.cream, 'center', 600);
+    pill(ctx, relic.tag.toUpperCase(), x + 150, 556, 13);
+    addButton(x, 292, 300, 330, '', () => chooseRelic(i), { invisible: true });
+    label(ctx, `Press ${i + 1} or click`, x + 150, 600, 14, C.creamDim, 'center', 700);
+  });
+  label(ctx, `HP ${Math.ceil(G.player.hp)}/${G.player.maxHp} · ${G.player.gold} gold · ${G.relics.length} relics carried`,
+    640, 684, 16, C.creamDim, 'center', 700);
+}
+
+function drawCodexScreen(t) {
+  drawTable(ctx, t);
+  goldText(ctx, 'CODEX OF THIEVES', 640, 52, 44);
+  panel(ctx, 48, 96, 340, 620, 18);
+  label(ctx, '18 CONTRACTS', 218, 130, 17, C.goldBright, 'center', 900);
+  CONTRACTS.slice(0, 9).forEach((contract, i) => {
+    const y = 168 + i * 58;
+    label(ctx, contract.name, 76, y, 16, C.cream, 'left', 800);
+    label(ctx, contract.desc, 76, y + 22, 13, C.creamDim, 'left', 600);
+    label(ctx, contract.reward, 360, y, 13, C.goldBright, 'right', 800);
+  });
+  drawCodexPanel(ctx, 434, 96, 412, 620);
+  panel(ctx, 892, 96, 340, 620, 18);
+  label(ctx, '36 RELICS', 1062, 130, 17, C.goldBright, 'center', 900);
+  RELICS.slice(0, 12).forEach((relic, i) => {
+    const y = 168 + i * 44;
+    drawStar(ctx, 924, y, 10, true);
+    label(ctx, relic.name, 946, y - 8, 15, C.cream, 'left', 800);
+    label(ctx, relic.desc, 946, y + 12, 12.5, C.creamDim, 'left', 600);
+  });
+  label(ctx, '…and 24 more waiting in rival vaults', 1062, 690, 13, C.creamDim, 'center', 600);
+  addButton(540, 736, 200, 48, 'BACK', () => { G.screen = G.returnTo; }, { primary: false, size: 17 });
+}
+
+function draw() {
+  G.buttons = [];
+  const off = SHOT ? { x: 0, y: 0 } : feel.offset();
+  ctx.save();
+  ctx.translate(off.x, off.y);
+  const t = SHOT ? 1.25 : performance.now() / 1000;
+  if (G.screen === 'title') drawTitle(t);
+  else if (G.screen === 'duel') drawDuel(t);
+  else if (G.screen === 'map') {
+    drawRivalsScreen(ctx, { current: G.rivalIndex, beaten: G.beaten, t });
+    addButton(1012, 724, 228, 50, G.returnTo === 'duel' ? 'BACK TO DUEL' : 'NEXT DUEL',
+      () => { if (G.returnTo === 'duel') G.screen = 'duel'; else newRun(); }, { size: 17 });
+  } else if (G.screen === 'codex') drawCodexScreen(t);
+  else if (G.screen === 'relic') drawRelicChoice(t);
+  else if (G.screen === 'win') {
+    drawVictory(ctx, {
+      rivalsBeaten: 12,
+      gold: G.stats.goldPlundered,
+      cardsPlayed: G.stats.cardsPlayed,
+      stolen: G.stats.stolen,
+      bestChain: G.bestChain,
+      relics: G.relics.map((r) => r.name),
+      turns: G.stats.turns,
+      stars: G.player.hp > G.player.maxHp * 0.5 ? 3 : G.player.hp > G.player.maxHp * 0.25 ? 2 : 1,
+    }, t);
+    addButton(196, 720, 268, 52, 'PLAY AGAIN', newRun, { size: 19 });
+  } else if (G.screen === 'lose') {
+    drawDefeat(ctx, {
+      rival: rivalDef(),
+      rivalIndex: G.rivalIndex,
+      rivalsBeaten: G.beaten,
+      gold: G.stats.goldPlundered,
+      bestChain: G.bestChain,
+    }, t);
+    addButton(506, 736, 268, 50, 'STEAL IT BACK', newRun, { size: 19 });
+  }
+  particles.draw(ctx, t);
+  feel.draw(ctx);
+  ctx.restore();
+}
+
+// ------------------------------------------------------------- shot scenes
+function presetTitle() {
+  G.screen = 'title';
+  G.deck = buildDeck();
+  G.rivalHand = [findCard('ember', 9), findCard('moon', 11), findCard('coin', 7), findCard('thorn', 8), findCard('key', 10)];
+  G.hand = [findCard('ember', 12), findCard('moon', 9), findCard('tide', 8), findCard('coin', 11), findCard('key', 7)];
+}
+
+function presetChain() {
+  G.screen = 'duel';
+  G.rivalIndex = 7;
+  G.beaten = 7;
+  G.deck = buildDeck().slice(0, 31);
+  G.discard = buildDeck().slice(0, 9);
+  G.rival = { hp: 23, maxHp: 78, shield: 6, poison: 6 };
+  G.player = { hp: 44, maxHp: 62, shield: 9, gold: 86, poison: 0 };
+  G.energy = 3;
+  G.maxEnergy = 4;
+  G.turn = 6;
+  G.chain = 5;
+  G.bestChain = 5;
+  G.relics = RELICS.slice(0, 7);
+  G.stats = { cardsPlayed: 23, stolen: 6, goldPlundered: 142, turns: 31 };
+  G.rivalHand = [findCard('ember', 8), findCard('tide', 10), findCard('moon', 6), findCard('coin', 9), findCard('thorn', 11)];
+  G.hand = [findCard('ember', 12), findCard('moon', 10), findCard('key', 8), findCard('coin', 6), findCard('tide', 7)];
+  G.toRival = [findCard('thorn', 4), findCard('ember', 3), findCard('coin', 5)];
+  G.toPlayer = [findCard('tide', 6), findCard('ember', 7)];
+  G.log = 'Chain bonus burning Duchess Downpour down.';
+  feel.floater('-18', 170, 274, '#ffb35c', 42);
+  feel.floater('POISON 6', 330, 274, C.poison, 26);
+  feel.floater('+24 GOLD', 950, 274, C.goldBright, 30);
+  feel.floater('STOLEN!', 1130, 274, C.violet, 28);
+  particles.burst(640, 274, C.goldBright, 30, 320);
+  particles.coins(950, 274, 14);
+  particles.burst(210, 274, '#e4572e', 20, 240);
+}
+
+function presetFinale() {
+  G.screen = 'win';
+  G.player = { hp: 41, maxHp: 62, shield: 0, gold: 268, poison: 0 };
+  G.bestChain = 7;
+  G.relics = [RELICS[0], RELICS[3], RELICS[5], RELICS[11], RELICS[18], RELICS[35]];
+  G.stats = { cardsPlayed: 148, stolen: 31, goldPlundered: 486, turns: 74 };
+  particles.confetti(mulberry32(20261218));
+}
+
+function presetLose() {
+  G.screen = 'lose';
+  G.rivalIndex = 10;
+  G.beaten = 10;
+  G.bestChain = 6;
+  G.stats = { cardsPlayed: 121, stolen: 24, goldPlundered: 372, turns: 63 };
+}
+
+if (SHOT === 'cover') presetTitle();
+else if (SHOT === 'chain') presetChain();
+else if (SHOT === 'rivals') { G.screen = 'map'; G.rivalIndex = 4; G.beaten = 4; G.returnTo = 'title'; }
+else if (SHOT === 'finale') presetFinale();
+else if (SHOT === 'lose') presetLose();
+else presetTitle();
+
+// -------------------------------------------------------------------- input
+canvas.addEventListener('mousemove', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  G.mouse.x = (e.clientX - rect.left) * (1280 / rect.width);
+  G.mouse.y = (e.clientY - rect.top) * (800 / rect.height);
+});
+
+canvas.addEventListener('click', (e) => {
+  sfx.ensure();
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (1280 / rect.width);
+  const y = (e.clientY - rect.top) * (800 / rect.height);
+  for (let i = G.buttons.length - 1; i >= 0; i--) {
+    const b = G.buttons[i];
+    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+      b.action();
+      return;
+    }
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  sfx.ensure();
+  const key = e.key.toLowerCase();
+  if (key >= '1' && key <= '8') {
+    const idx = Number(key) - 1;
+    if (G.screen === 'duel') playCard(idx);
+    else if (G.screen === 'relic' && idx < 3) chooseRelic(idx);
+  } else if (key === 'e' && G.screen === 'duel') endTurn();
+  else if (key === 's' && G.screen === 'duel') {
+    G.hand.sort((a, b) => a.cost - b.cost || b.power - a.power);
+    G.log = 'Hand sorted by cost — cheapest feed first.';
+    sfx.play('draw');
+  } else if (key === 'm') {
+    if (G.screen === 'map') G.screen = G.returnTo;
+    else if (G.screen === 'duel' || G.screen === 'title') { G.returnTo = G.screen; G.screen = 'map'; }
+  } else if (key === 'c') {
+    if (G.screen === 'codex') G.screen = G.returnTo;
+    else if (G.screen === 'duel' || G.screen === 'title') { G.returnTo = G.screen; G.screen = 'codex'; }
+  } else if (key === 'enter') {
+    if (G.screen === 'title') newRun();
+    else if (G.screen === 'duel') endTurn();
+    else if (G.screen === 'win' || G.screen === 'lose') newRun();
+    else if (G.screen === 'map' || G.screen === 'codex') G.screen = G.returnTo === 'duel' ? 'duel' : G.returnTo;
+  }
+});
+
+// --------------------------------------------------------------------- loop
+if (SHOT) {
+  // Deterministic single frame for screenshots.
+  draw();
+  draw();
+} else {
+  let last = performance.now();
+  const frame = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
     particles.update(dt);
     feel.update(dt);
-  }
-
-  const scale = Math.min(canvas.width / W, canvas.height / H);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#04150f';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const off = feel.offset();
-  ctx.setTransform(scale, 0, 0, scale,
-    (canvas.width - W * scale) / 2 + off.x * scale,
-    (canvas.height - H * scale) / 2 + off.y * scale);
-
-  buttons = [];
-  drawTable(ctx, now);
-  if (state.screen === 'title') drawTitle(now);
-  else if (state.screen === 'duel') drawDuel(now);
-  else if (state.screen === 'map') drawMap(ctx, state, now);
-  else if (state.screen === 'codex') drawCodex(ctx, state);
-  else if (state.screen === 'relic') drawRelicChoice();
-  else if (state.screen === 'win') {
-    drawFinale(ctx, state, true);
-    drawDefeatPreview(ctx, 986, 560);
-    if (shot === 'finale' && !frame.burstDone) {
-      particles.coins(300, 420, 22);
-      particles.coins(980, 420, 22);
-      particles.burst(330, 260, '#f4d67c', 34, 5.5);
-      particles.burst(950, 260, '#5fe8cf', 34, 5.5);
-      particles.update(5);
-      frame.burstDone = true;
-    }
-  } else if (state.screen === 'lose') drawFinale(ctx, state, false);
-
-  // Cards in flight across the table.
-  for (const flyer of feel.flyers) {
-    const t = shot ? 0.55 : easeInOut(clamp(flyer.t, 0, 1));
-    const x = lerp(flyer.fromX, flyer.toX, t);
-    const y = lerp(flyer.fromY, flyer.toY, t) - Math.sin(t * Math.PI) * 90;
-    const w = lerp(116, 92, t);
-    drawCard(ctx, flyer.card, x - w / 2, y - w * 0.72, w, w * 1.45,
-      { angle: Math.sin(t * Math.PI) * 0.35, glow: PAL.goldBright });
-  }
-  particles.draw(ctx, now);
-  feel.drawFloaters(ctx);
-  feel.drawBanner(ctx, W);
-  feel.drawFlash(ctx, W, H);
+    draw();
+    requestAnimationFrame(frame);
+  };
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+
+export { G };

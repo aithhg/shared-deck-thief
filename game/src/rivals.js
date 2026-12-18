@@ -1,67 +1,99 @@
-// rivals.js — 12 rivals across 3 acts, 36 relics, 18 contracts.
-// Each rival bends the shared deck a different way, so the card you
-// hand them is a decision you can read and counter.
-export const RIVALS = [
-  { name: 'Pip the Pickpocket', title: 'Act I · Alley Rat', hp: 42, energy: 3,
-    trait: 'Steals your cheapest card', hue: '#e8933a', hat: 'cap', skill: 0.35 },
-  { name: 'Madame Velvet', title: 'Act I · Card Sharp', hp: 50, energy: 3,
-    trait: 'Moon cards hit twice', hue: '#d95f8e', hat: 'veil', skill: 0.45 },
-  { name: 'Brother Briar', title: 'Act I · Thorn Monk', hp: 58, energy: 3,
-    trait: 'Poison never fades', hue: '#4fae4a', hat: 'hood', skill: 0.5 },
-  { name: 'Captain Undertow', title: 'Act I · Tide Pirate', hp: 64, energy: 3,
-    trait: 'Shield becomes damage', hue: '#3e7fc7', hat: 'tricorn', skill: 0.55 },
-  { name: 'The Gilded Twins', title: 'Act II · Coin Royalty', hp: 74, energy: 4,
-    trait: 'Gold heals them', hue: '#d9a441', hat: 'crown', skill: 0.6 },
-  { name: 'Sister Cinder', title: 'Act II · Ember Nun', hp: 80, energy: 4,
-    trait: 'Ember chains burn hotter', hue: '#e85d3a', hat: 'hood', skill: 0.65 },
-  { name: 'Locksmith Ludo', title: 'Act II · Key Keeper', hp: 86, energy: 4,
-    trait: 'Seals your best card', hue: '#2fbfa5', hat: 'cap', skill: 0.7 },
-  { name: 'The Mirror Dealer', title: 'Act II · Your Reflection', hp: 92, energy: 4,
-    trait: 'Copies your last play', hue: '#9ad1ff', hat: 'mask', skill: 0.75 },
-  { name: 'Baron von Vault', title: 'Act III · Treasury Lord', hp: 104, energy: 4,
-    trait: 'Starts with 30 shield', hue: '#c7b299', hat: 'crown', skill: 0.8 },
-  { name: 'Queen of Thorns', title: 'Act III · Night Garden', hp: 112, energy: 5,
-    trait: 'Every card poisons', hue: '#7ed957', hat: 'crown', skill: 0.85 },
-  { name: 'The Eclipse', title: 'Act III · Moon Thief', hp: 120, energy: 5,
-    trait: 'Steals two cards a turn', hue: '#8b5fc7', hat: 'veil', skill: 0.9 },
-  { name: 'THE HOUSE', title: 'Act III · It Always Wins?', hp: 140, energy: 5,
-    trait: 'Plays your own deck perfectly', hue: '#f4d67c', hat: 'mask', skill: 1 },
-];
-
-const RELIC_NAMES = [
-  'Velvet Gloves', 'Loaded Die', 'Second Sleeve', 'Marked Deck', 'Iron Purse',
-  'Thief\'s Lantern', 'Silent Shoes', 'Glass Eye', 'Forged Seal', 'Pocket Mirror',
-  'Golden Lockpick', 'Smuggler\'s Coat', 'Lucky Horseshoe', 'Poison Ring',
-  'Tide Pearl', 'Ember Heart', 'Thorn Crown', 'Moon Coin', 'Skeleton Key',
-  'Gambler\'s Chip', 'Hidden Pocket', 'Wax Mask', 'Silver Tongue', 'Cursed Ruby',
-  'Phoenix Feather', 'Leviathan Scale', 'World Seed', 'Dragon Tooth', 'Star Map',
-  'Hourglass', 'Ink of Names', 'Vault Heart', 'Crown of Coins', 'Eclipse Lens',
-  'Dealer\'s Chair', 'The House Edge',
-];
-
-const RELIC_EFFECTS = [
-  '+1 card each turn', 'Chains start at ×2', 'Steal +1 card', 'Sealed cards heal 4',
-  'Shield carries over', 'First card costs 0', 'Poison +2', 'Gold heals 1 per 10',
-  'Rival hand revealed', 'Draw when hurt', '+10 max health', 'Ember +3 damage',
-];
-
-export const RELICS = RELIC_NAMES.map((name, i) => ({
-  name,
-  effect: RELIC_EFFECTS[i % RELIC_EFFECTS.length],
-  tier: i < 12 ? 'Common' : i < 24 ? 'Rare' : 'Legendary',
-}));
-
-const CONTRACT_NAMES = [
-  'Win without sealing', 'Chain ×5 in one turn', 'Steal 6 cards', 'Win at full health',
-  'Play only Ember', 'Never end with cards', 'Win in 5 turns', 'Poison for 40 total',
-  'Steal 100 gold', 'Seal 4 cards', 'Win with 1 health', 'Chain ×8 in one turn',
-  'Steal a rank-12 card', 'Shield 50 in a duel', 'Win three duels straight',
-  'Beat THE HOUSE', 'Collect 12 relics', 'Finish all 3 acts',
-];
-
-export const CONTRACTS = CONTRACT_NAMES.map((name, i) => ({
-  name,
-  reward: 20 + i * 5,
-}));
+// rivals.js — the road: 12 rivals in 3 acts, 36 relics, 18 contracts.
 
 export const SCALE = '72 CARDS · 12 RIVALS · 6 SUITS · 36 RELICS · 18 CONTRACTS · 3 ACTS';
+
+export const ACTS = [
+  { n: 1, name: 'Act I — The Velvet Foyer', note: 'Learn the crossing. Feed them junk.' },
+  { n: 2, name: 'Act II — The Gilded Vaults', note: 'They start sealing and stealing back.' },
+  { n: 3, name: 'Act III — The Midnight Table', note: 'Every card you give them is a loaded gun.' },
+];
+
+// hat: which silhouette table.js draws; hue: portrait accent.
+export const RIVALS = [
+  { name: 'Pippa Penniless', title: 'Foyer Cardsharp', act: 1, hp: 34, energy: 3, hat: 'cap', hue: '#e4572e',
+    trait: 'Plays her cheapest cards first', quote: 'One deck? Darling, I brought pockets.' },
+  { name: 'Brother Basil', title: 'Thorn Gardener', act: 1, hp: 40, energy: 3, hat: 'hood', hue: '#5a9367',
+    trait: 'Loves Thorn poison', quote: 'Everything I plant comes back to you.' },
+  { name: 'Madame Mizzle', title: 'Tide Fortune-Teller', act: 1, hp: 44, energy: 3, hat: 'veil', hue: '#2e86ab',
+    trait: 'Shields up, draws deep', quote: 'I have seen your next hand. It was mine.' },
+  { name: 'Baron von Brass', title: 'Coin Baron', act: 1, hp: 52, energy: 3, hat: 'top', hue: '#c99327',
+    trait: 'Hoards gold, hits with Coin', quote: 'Your cards appreciate in my hand.' },
+  { name: 'Sister Sable', title: 'Moon Pickpocket', act: 2, hp: 58, energy: 4, hat: 'hood', hue: '#7b6bb5',
+    trait: 'Steals your best card', quote: 'Thank you. I will keep this one warm.' },
+  { name: 'Captain Cinder', title: 'Ember Privateer', act: 2, hp: 64, energy: 4, hat: 'tricorn', hue: '#e4572e',
+    trait: 'Burns early, burns often', quote: 'Share a deck with me? Share the fire.' },
+  { name: 'The Locksmith', title: 'Key Warden', act: 2, hp: 70, energy: 4, hat: 'cap', hue: '#b5546d',
+    trait: 'Seals his best plays away', quote: 'What I play stays played. What you play… visits.' },
+  { name: 'Duchess Downpour', title: 'Storm Duchess', act: 2, hp: 78, energy: 4, hat: 'crown', hue: '#2e86ab',
+    trait: 'Big shields, bigger draws', quote: 'The tide returns everything. Even you.' },
+  { name: 'Old Man Orchard', title: 'Poison Patriarch', act: 3, hp: 86, energy: 5, hat: 'hood', hue: '#5a9367',
+    trait: 'Poison stacks without mercy', quote: 'Sixty years I have watered this deck.' },
+  { name: 'Countess Counterfeit', title: 'Mint Forger', act: 3, hp: 94, energy: 5, hat: 'veil', hue: '#c99327',
+    trait: 'Gold becomes damage', quote: 'Every coin you steal was already mine.' },
+  { name: 'The Night Usher', title: 'Moon Assassin', act: 3, hp: 104, energy: 5, hat: 'tricorn', hue: '#7b6bb5',
+    trait: 'Steals, then plays your own card', quote: 'Your seat is taken. So is your hand.' },
+  { name: 'Aurelia, First Thief', title: 'Grand Finale', act: 3, hp: 124, energy: 5, hat: 'crown', hue: '#e9b949',
+    trait: 'Master of every suit', quote: 'I invented this deck. I invented you playing it.' },
+];
+
+const R = (name, desc, tag) => ({ name, desc, tag });
+export const RELICS = [
+  R('Velvet Gloves', '+1 energy every turn', 'energy'),
+  R('Second Pocket', 'Draw 1 extra card each turn', 'draw'),
+  R('Gilded Knuckles', 'Ember cards deal +3', 'ember'),
+  R('Pearl Abacus', 'Coin cards steal +4 gold', 'coin'),
+  R('Nightshade Vial', 'Thorn poison +2', 'thorn'),
+  R('Moonlit Hook', 'Moon steals also deal +4', 'moon'),
+  R('Wax & Ribbon', 'Key cards refund 1 energy', 'key'),
+  R('Harbour Lantern', 'Tide shield +4', 'tide'),
+  R('Thief’s Ledger', 'Gain 25 gold after each win', 'gold'),
+  R('Iron Corset', 'Start each duel with 12 shield', 'shield'),
+  R('Cinder Heart', 'Heal 10 HP after each win', 'heal'),
+  R('Loaded Sleeve', 'STEAL CHAIN bonus damage +2', 'chain'),
+  R('Cat Burglar Boots', 'First card each turn costs 0', 'energy'),
+  R('Pickpocket’s Mirror', 'See rival intent damage', 'draw'),
+  R('Ember Signet', 'Burning a rival heals you 1', 'ember'),
+  R('Sunken Compass', 'Tide also steals 3 gold', 'tide'),
+  R('Briar Crown', 'Poison ticks twice as hard', 'thorn'),
+  R('Dragon’s Receipt', 'Every 50 gold: +1 energy', 'coin'),
+  R('Eclipse Lens', 'Moon can steal two cards', 'moon'),
+  R('Master Keyring', 'Sealed cards deal +5', 'key'),
+  R('Vault Map', '+20 max HP', 'heal'),
+  R('Silk Alibi', 'Rival first hit each duel misses', 'shield'),
+  R('Golden Handshake', 'Contracts pay double gold', 'gold'),
+  R('Chain of Custody', 'Crossing cards cost rival +1', 'chain'),
+  R('Fence’s Favour', 'Sell a card for 8 gold (S key)', 'gold'),
+  R('Storm in a Bottle', 'Shield never decays', 'tide'),
+  R('Widow’s Garden', 'Poison also steals gold', 'thorn'),
+  R('Phoenix Feather', 'Revive once at 20 HP', 'heal'),
+  R('Crown Jewels', '+2 energy, −10 max HP', 'energy'),
+  R('The Ninth Window', 'Start with a Moon 12 in hand', 'moon'),
+  R('Deadbolt Heart', 'Take 2 less damage per hit', 'shield'),
+  R('Miser’s Crown', 'Gold interest: +10% per duel', 'coin'),
+  R('Furnace Bellows', 'Ember chains ignite neighbours', 'ember'),
+  R('Sealed Confession', 'Your first play never crosses', 'key'),
+  R('Grand Tour Ticket', 'Skip a rival, keep the relic', 'draw'),
+  R('Aurelia’s Calling Card', 'All suits +2 power', 'chain'),
+];
+
+const K = (name, desc, reward) => ({ name, desc, reward });
+export const CONTRACTS = [
+  K('Clean Hands', 'Win without taking damage', '40 gold'),
+  K('Generous Thief', 'Feed the rival 10 cards', 'A relic'),
+  K('Sealed Lips', 'Win playing only Key cards', '60 gold'),
+  K('Chain Reaction', 'Reach STEAL CHAIN ×6', 'A relic'),
+  K('Poisoned Chalice', 'Stack 15 poison', '45 gold'),
+  K('Vault Run', 'Hold 150 gold at once', 'A relic'),
+  K('Moonlight Robbery', 'Steal 5 cards in one duel', '50 gold'),
+  K('Firestarter', 'Deal 30 Ember damage in a turn', '45 gold'),
+  K('Tide Turner', 'Block 40 damage with shield', '40 gold'),
+  K('Pauper’s Revenge', 'Win with under 10 HP', 'A relic'),
+  K('The Long Con', 'Win in 12+ turns', '55 gold'),
+  K('Speedrun Heist', 'Win in 4 turns or fewer', 'A relic'),
+  K('Full House', 'Hold all 6 suits at once', '35 gold'),
+  K('Return to Sender', 'Kill a rival with their own card', 'A relic'),
+  K('Golden Parachute', 'Spend 100 gold total', '40 gold'),
+  K('Silent Alarm', 'Never let the rival draw', '60 gold'),
+  K('Grand Tour', 'Beat all 3 acts without healing', 'A relic'),
+  K('First Thief', 'Defeat Aurelia', 'The Grand Finale'),
+];
