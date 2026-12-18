@@ -380,9 +380,9 @@ function addButton(x, y, w, h, text, action, opts = {}) {
 
 function drawTitle(t) {
   drawTable(ctx, t);
-  goldText(ctx, 'SHARED DECK THIEF', 640, 72, 82);
-  label(ctx, 'Every card you play enters your rival’s hand next turn.', 640, 130, 28, C.cream, 'center', 700);
-  pill(ctx, SCALE, 640, 170, 16);
+  goldText(ctx, 'SHARED DECK THIEF', 640, 52, 60);
+  label(ctx, 'Every card you play enters your rival’s hand next turn.', 640, 112, 42, C.cream, 'center', 800);
+  pill(ctx, SCALE, 640, 162, 21);
 
   label(ctx, 'RIVAL HAND — FACE UP, STEAL FROM IT', 64, 214, 15, C.goldBright, 'left', 900);
   G.rivalHand.slice(0, 5).forEach((card, i) => {
